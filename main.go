@@ -68,7 +68,7 @@ func configure(runtime *infraapp.Runtime, cfg conf.Config) error {
 	}
 	sessions := bootstrap.Sessions(runtime, cfg.Redis)
 	booking.Register(router, httpConfig, pool, tickets, sessions)
-	admin.Register(router, adminconf.HTTPSettings(cfg.App, cfg.Session), pool, sessions)
+	admin.Register(router, adminconf.HTTPSettings(cfg.App, cfg.Session), pool, sessions, tickets.EventCache)
 	runtime.Web.Listen(httpConfig.Addr)
 	slog.Info("server configured", "addr", httpConfig.Addr)
 	return nil

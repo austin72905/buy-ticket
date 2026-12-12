@@ -7,6 +7,7 @@ import (
 	db "buy-ticket/db/sqlc"
 	bookingcore "buy-ticket/internal/booking"
 	"buy-ticket/internal/conf"
+	"buy-ticket/internal/eventcache"
 	"buy-ticket/internal/repository"
 	"buy-ticket/internal/session"
 
@@ -39,6 +40,11 @@ func Sessions(runtime *infraapp.Runtime, cfg conf.RedisConfig) session.SessionSt
 	return session.NewRedisSessionStore(redis(runtime, "session", cfg).Client())
 }
 
+// EventCache 建立前後台與排程共用的活動快取。
+func EventCache(runtime *infraapp.Runtime, cfg conf.RedisConfig) *eventcache.Cache {
+	return eventcache.New(redis(runtime, "event-cache", cfg).Client().Raw())
+}
+
 // Booking 建立售票與排程共用的訂單交易服務。
 func Booking(runtime *infraapp.Runtime, cfg conf.BookingConfig, pool *pgxpool.Pool) *bookingcore.BookingService {
 	queries := db.New(pool)
@@ -53,6 +59,7 @@ func Booking(runtime *infraapp.Runtime, cfg conf.BookingConfig, pool *pgxpool.Po
 		bookingrepo.NewPostgresIdempotencyRepository(queries),
 	)
 	booking.DB = pool
+	booking.EventCache = EventCache(runtime, cfg.Redis)
 	booking.OrderPaymentTTL = time.Duration(PositiveInt(cfg.Order.PaymentTTLMinutes, 10)) * time.Minute
 	booking.MockPaymentCallbackURL = cfg.Payment.Mock.CallbackURL
 	booking.QueueStore = bookingcore.NewRedisQueueStore(redis(runtime, "queue", cfg.Redis).Client(), PositiveInt(cfg.Queue.ReleaseLimit, 1))

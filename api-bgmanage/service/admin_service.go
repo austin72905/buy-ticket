@@ -10,6 +10,7 @@ import (
 	adminrepo "buy-ticket/api-bgmanage/repository"
 	"buy-ticket/internal/apperror"
 	"buy-ticket/internal/domain"
+	"buy-ticket/internal/eventcache"
 	"buy-ticket/internal/repository"
 
 	"golang.org/x/crypto/bcrypt"
@@ -19,6 +20,7 @@ var ErrInvalidAdminRevealReason = apperror.New("INVALID_ADMIN_REVEAL_REASON", "a
 var ErrInvalidAdminInput = apperror.New("INVALID_ADMIN_INPUT", "invalid admin input")
 
 type AdminService struct {
+	EventCache        *eventcache.Cache
 	AdminUserRepo     adminrepo.AdminUserRepository
 	OrganizerRepo     adminrepo.OrganizerRepository
 	AdminOrderRepo    adminrepo.AdminOrderRepository
@@ -472,6 +474,7 @@ func (s *AdminService) CreateEvent(ctx context.Context, input CreateAdminEventIn
 	if err := s.AdminEventRepo.CreateAdminEvent(ctx, event); err != nil {
 		return nil, err
 	}
+	s.EventCache.Invalidate(ctx)
 	return event, nil
 }
 
@@ -553,6 +556,7 @@ func (s *AdminService) UpdateEvent(ctx context.Context, input UpdateAdminEventIn
 	if err := s.AdminEventRepo.UpdateAdminEvent(ctx, event); err != nil {
 		return nil, err
 	}
+	s.EventCache.Invalidate(ctx)
 	if err := s.writeAdminAuditLog(ctx, input.AdminUser, "EVENT_UPDATE", "EVENT", event.ID, "update event", input.IPAddress, input.UserAgent); err != nil {
 		return nil, err
 	}
@@ -602,6 +606,7 @@ func (s *AdminService) CreateEventSection(ctx context.Context, input CreateAdmin
 	if err := s.AdminEventRepo.CreateAdminEventSection(ctx, input.EventID, organizerID, section); err != nil {
 		return nil, err
 	}
+	s.EventCache.Invalidate(ctx)
 	return section, nil
 }
 
@@ -681,6 +686,7 @@ func (s *AdminService) UpdateEventSection(ctx context.Context, input UpdateAdmin
 	if err := s.AdminEventRepo.UpdateAdminEventSection(ctx, input.EventID, organizerID, section); err != nil {
 		return nil, err
 	}
+	s.EventCache.Invalidate(ctx)
 	if err := s.writeAdminAuditLog(ctx, input.AdminUser, "SECTION_UPDATE", "SECTION", section.ID, "update section", input.IPAddress, input.UserAgent); err != nil {
 		return nil, err
 	}

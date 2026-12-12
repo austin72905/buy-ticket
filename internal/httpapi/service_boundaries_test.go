@@ -39,7 +39,7 @@ func TestStandaloneServicesExposeTheirOwnRoutes(t *testing.T) {
 			name:  "admin",
 			scope: httpapi.AdminSwagger,
 			register: func(router gin.IRouter) {
-				admin.Register(router, adminconf.HTTP{}, nil, nil)
+				admin.Register(router, adminconf.HTTP{}, nil, nil, nil)
 			},
 			protected:  "/admin/me",
 			other:      "/me",

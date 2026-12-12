@@ -34,7 +34,7 @@ func main() {
 		logger.Error("register routes failed", "error", err)
 		os.Exit(1)
 	}
-	controller.Register(router, cfg.HTTP, pool, sessions)
+	controller.Register(router, cfg.HTTP, pool, sessions, bootstrap.EventCache(runtime, cfg.Redis))
 
 	runtime.Web.Listen(cfg.HTTP.Addr)
 	logger.Info("server configured", "addr", cfg.HTTP.Addr)

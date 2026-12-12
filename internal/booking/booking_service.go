@@ -10,6 +10,7 @@ import (
 	db "buy-ticket/db/sqlc"
 	"buy-ticket/internal/apperror"
 	"buy-ticket/internal/domain"
+	"buy-ticket/internal/eventcache"
 	"buy-ticket/internal/repository"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,6 +39,7 @@ var (
 type BookingService struct {
 	DB                     *pgxpool.Pool
 	EventRepo              repository.EventRepository
+	EventCache             *eventcache.Cache
 	EventStatusAdvancer    repository.EventStatusAdvancer
 	SectionRepo            repository.SectionRepository
 	ReservationRepo        repository.ReservationRepository
@@ -724,19 +726,19 @@ func (s *BookingService) CancelReservation(ctx context.Context, input CancelRese
 }
 
 func (s *BookingService) GetEvent(ctx context.Context, eventID int64) (*domain.Event, error) {
-	return s.EventRepo.FindByID(ctx, eventID)
+	return s.EventCache.Event(ctx, s.EventRepo, eventID)
 }
 
 func (s *BookingService) ListEvents(ctx context.Context) ([]domain.Event, error) {
-	return s.EventRepo.List(ctx)
+	return s.EventCache.List(ctx, s.EventRepo)
 }
 
 func (s *BookingService) GetSections(ctx context.Context, eventID int64) ([]domain.Section, error) {
-	return s.SectionRepo.ListByEventID(ctx, eventID)
+	return s.EventCache.Sections(ctx, s.SectionRepo, eventID)
 }
 
 func (s *BookingService) GetAvailability(ctx context.Context, eventID int64) ([]SectionAvailability, error) {
-	sections, err := s.SectionRepo.ListByEventID(ctx, eventID)
+	sections, err := s.GetSections(ctx, eventID)
 	if err != nil {
 		return nil, err
 	}
@@ -785,11 +787,15 @@ func (s *BookingService) AdvanceEventStatuses(ctx context.Context, now time.Time
 		return 0, nil
 	}
 
-	return s.EventStatusAdvancer.AdvanceEventStatuses(ctx, now)
+	count, err := s.EventStatusAdvancer.AdvanceEventStatuses(ctx, now)
+	if count > 0 {
+		s.EventCache.Invalidate(ctx)
+	}
+	return count, err
 }
 
 func (s *BookingService) GetSaleStatus(ctx context.Context, eventID int64, now time.Time) (*SaleStatus, error) {
-	event, err := s.EventRepo.FindByID(ctx, eventID)
+	event, err := s.GetEvent(ctx, eventID)
 	if err != nil {
 		return nil, err
 	}

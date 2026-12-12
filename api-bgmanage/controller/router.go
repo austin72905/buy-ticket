@@ -5,6 +5,7 @@ import (
 	"buy-ticket/api-bgmanage/domain"
 	"buy-ticket/api-bgmanage/repository"
 	"buy-ticket/api-bgmanage/service"
+	"buy-ticket/internal/eventcache"
 	"buy-ticket/internal/session"
 
 	"github.com/gin-gonic/gin"
@@ -12,8 +13,9 @@ import (
 )
 
 // Register 註冊管理員登入與後台管理路由。
-func Register(router gin.IRouter, cfg conf.HTTP, pool *pgxpool.Pool, sessions session.SessionStore) {
+func Register(router gin.IRouter, cfg conf.HTTP, pool *pgxpool.Pool, sessions session.SessionStore, cache *eventcache.Cache) {
 	auth, admin := service.New(repository.NewPostgres(pool))
+	admin.EventCache = cache
 	registerAdminAuthRoutes(router, NewAdminAuthController(auth, sessions, cfg.SessionTTL))
 	registerAdminRoutes(router, NewAdminController(auth, admin, sessions))
 }
