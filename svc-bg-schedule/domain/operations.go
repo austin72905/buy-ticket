@@ -11,6 +11,7 @@ import (
 type Operations interface {
 	PromoteReady(context.Context, time.Time) error
 	SweepExpiredOrders(context.Context, bookingcore.SweepExpiredOrdersInput) (int, error)
+	SweepExpiredReservations(context.Context, time.Time, int) (int, error)
 	AdvanceEventStatuses(context.Context, time.Time) (int64, error)
 	CleanupExpiredPurchaseTokens(context.Context, time.Time) (int, error)
 	CleanupExpiredQueues(context.Context, time.Time) (int, error)

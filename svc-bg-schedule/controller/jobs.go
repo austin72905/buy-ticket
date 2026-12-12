@@ -58,6 +58,22 @@ func registerJobs(runtime *infraapp.Runtime, cfg conf.Jobs, booking domain.Opera
 		return fmt.Errorf("register scheduler job order-expire-sweep: %w", err)
 	}
 
+	_, err = scheduler.AddFuncJobWithName("*/5 * * * * *", "reservation-expire-sweep", func(ctx context.Context) {
+		jobGuards.Run(ctx, "reservation-expire-sweep", func(ctx context.Context) {
+			count, err := booking.SweepExpiredReservations(ctx, time.Now(), cfg.OrderExpireLimit)
+			if err != nil {
+				log.Error(ctx, "scheduler job failed", err, "job_name", "reservation-expire-sweep", "expired_count", count)
+				return
+			}
+			if count > 0 {
+				log.Info(ctx, "scheduler job completed", "job_name", "reservation-expire-sweep", "expired_count", count)
+			}
+		})
+	})
+	if err != nil {
+		return fmt.Errorf("register scheduler job reservation-expire-sweep: %w", err)
+	}
+
 	_, err = scheduler.AddFuncJobWithName("*/5 * * * * *", "event-status-advance", func(ctx context.Context) {
 		jobGuards.Run(ctx, "event-status-advance", func(ctx context.Context) {
 			count, err := booking.AdvanceEventStatuses(ctx, time.Now())

@@ -14,7 +14,6 @@ import (
 
 	bookingdomain "buy-ticket/api-booking/domain"
 	bookingrepo "buy-ticket/api-booking/repository"
-	authservice "buy-ticket/api-booking/service"
 	bookingcore "buy-ticket/internal/booking"
 	"buy-ticket/internal/domain"
 	"buy-ticket/internal/repository"
@@ -98,7 +97,7 @@ func TestBookingControllerGetQueueStatus(t *testing.T) {
 
 		controller := NewBookingController(bookingService)
 		router := gin.New()
-		registerBookingRoutes(router, controller)
+		registerBookingRoutes(router, controller, session.NewMemorySessionStore())
 
 		req := httptest.NewRequest(http.MethodGet, "/queue/status/qt_001", nil)
 		resp := httptest.NewRecorder()
@@ -125,7 +124,7 @@ func TestBookingControllerGetQueueStatus(t *testing.T) {
 			PaymentAttemptRepo: repository.NewMemoryPaymentAttemptRepository(nil),
 		}))
 		router := gin.New()
-		registerBookingRoutes(router, controller)
+		registerBookingRoutes(router, controller, session.NewMemorySessionStore())
 
 		req := httptest.NewRequest(http.MethodGet, "/queue/status/qt_not_found", nil)
 		resp := httptest.NewRecorder()
@@ -153,20 +152,12 @@ func TestBookingControllerJoinQueue(t *testing.T) {
 
 		controller := NewBookingController(bookingService)
 		router := gin.New()
-		userRepo := bookingrepo.NewMemoryUserRepository([]*bookingdomain.User{
-			{
-				ID:    1,
-				Name:  "Test User",
-				Email: "test@example.com",
-			},
-		})
 		sessionStore := session.NewMemorySessionStore()
 		sessionToken, err := sessionStore.Create(context.Background(), session.SessionKindUser, 1, time.Hour)
 		if err != nil {
 			t.Fatalf("create session failed: %v", err)
 		}
-		router.Use(AttachCurrentUser(authservice.NewAuthService(userRepo), sessionStore))
-		registerBookingRoutes(router, controller)
+		registerBookingRoutes(router, controller, sessionStore)
 
 		body := `{"event_id":1,"client_id":"web-device-001","request_id":"req-001","channel":"web"}`
 		req := httptest.NewRequest(http.MethodPost, "/queue/join", bytes.NewBufferString(body))
@@ -262,7 +253,7 @@ func TestBookingControllerHandleECPayCallback(t *testing.T) {
 
 		controller := NewBookingController(bookingService)
 		router := gin.New()
-		registerBookingRoutes(router, controller)
+		registerBookingRoutes(router, controller, session.NewMemorySessionStore())
 
 		form := url.Values{}
 		form.Set("MerchantTradeNo", "MT-CB-HTTP-001")
@@ -310,20 +301,12 @@ func TestBookingControllerStartPayment(t *testing.T) {
 
 		controller := NewBookingController(bookingService)
 		router := gin.New()
-		userRepo := bookingrepo.NewMemoryUserRepository([]*bookingdomain.User{
-			{
-				ID:    3,
-				Name:  "Test User",
-				Email: "test@example.com",
-			},
-		})
 		sessionStore := session.NewMemorySessionStore()
 		sessionToken, err := sessionStore.Create(context.Background(), session.SessionKindUser, 3, time.Hour)
 		if err != nil {
 			t.Fatalf("create session failed: %v", err)
 		}
-		router.Use(AttachCurrentUser(authservice.NewAuthService(userRepo), sessionStore))
-		registerBookingRoutes(router, controller)
+		registerBookingRoutes(router, controller, sessionStore)
 
 		req := httptest.NewRequest(http.MethodPost, "/payments/start", bytes.NewBufferString(`{"order_id":20,"method":"credit_card","provider":"mock_ecpay"}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -439,6 +422,28 @@ func (f *fakeSectionRepositoryForController) ConfirmSale(ctx context.Context, ev
 func (f *fakeSectionRepositoryForController) Save(ctx context.Context, section *domain.Section) error {
 	f.section = section
 	return nil
+}
+
+func (r *fakeReservationRepositoryForController) ListExpiredHolding(ctx context.Context, now time.Time, limit int) ([]domain.Reservation, error) {
+	var result []domain.Reservation
+	for _, item := range r.reservations {
+		if item.Status == domain.ReservationStatusHolding && !item.ExpiresAt.IsZero() && !item.ExpiresAt.After(now) {
+			result = append(result, *item)
+		}
+	}
+	if limit > 0 && len(result) > limit {
+		result = result[:limit]
+	}
+	return result, nil
+}
+
+func (r *fakeOrderRepositoryForController) HasOrderForReservation(ctx context.Context, reservationID int64) (bool, error) {
+	for _, order := range r.orders {
+		if order.ReservationID == reservationID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 type fakeReservationRepositoryForController struct {

@@ -1269,6 +1269,40 @@ func TestBookingServiceSweepExpiredOrders(t *testing.T) {
 	})
 }
 
+func TestSweepExpiredReservations(t *testing.T) {
+	now := time.Now()
+	holds := &fakeReservationRepository{reservations: map[int64]*domain.Reservation{
+		1: {ID: 1, EventID: 1, SectionID: 2, Quantity: 2, Status: domain.ReservationStatusHolding, ExpiresAt: now},
+		2: {ID: 2, EventID: 1, SectionID: 2, Quantity: 1, Status: domain.ReservationStatusHolding, ExpiresAt: now.Add(-time.Minute)},
+		3: {ID: 3, EventID: 1, SectionID: 2, Quantity: 1, Status: domain.ReservationStatusHolding, ExpiresAt: now.Add(time.Minute)},
+	}}
+	// 模擬掃描後、取得列鎖前，第二筆保留已完成建單。
+	orders := &fakeOrderRepository{orders: map[int64]*domain.Order{
+		10: {ID: 10, ReservationID: 2, Status: domain.OrderStatusPendingPayment, ExpiresAt: now.Add(time.Minute)},
+	}}
+	sections := &fakeSectionRepository{section: &domain.Section{
+		ID: 2, EventID: 1, ReservedQuantity: 4, TotalQuantity: 10, Status: domain.SectionStatusActive,
+	}}
+	svc := newTestBookingService(testBookingDeps{SectionRepo: sections, ReservationRepo: holds, OrderRepo: orders})
+	stock := &fakeStockStore{}
+	svc.StockStore = stock
+
+	for _, want := range []int{1, 0} {
+		count, err := svc.SweepExpiredReservations(context.Background(), now, 100)
+		if err != nil || count != want {
+			t.Fatalf("預期回補 %d 筆，實際為 %d 筆，錯誤：%v", want, count, err)
+		}
+	}
+	if holds.reservations[1].Status != domain.ReservationStatusExpired ||
+		holds.reservations[2].Status != domain.ReservationStatusHolding ||
+		holds.reservations[3].Status != domain.ReservationStatusHolding {
+		t.Fatal("只有已逾時且未建單的保留紀錄應轉為過期")
+	}
+	if sections.section.ReservedQuantity != 2 || len(stock.releaseCalls) != 1 || stock.releaseCalls[0].quantity != 2 {
+		t.Fatalf("應只回補兩張票一次，剩餘保留數量 %d，庫存回補紀錄 %v", sections.section.ReservedQuantity, stock.releaseCalls)
+	}
+}
+
 func TestBookingServiceCloseReservation(t *testing.T) {
 	t.Run("reservation 過期後應釋放區域保留數量", func(t *testing.T) {
 		now := time.Now()
@@ -2032,6 +2066,28 @@ func (f *fakeSectionRepository) ConfirmSale(ctx context.Context, eventID, sectio
 func (f *fakeSectionRepository) Save(ctx context.Context, section *domain.Section) error {
 	f.section = section
 	return nil
+}
+
+func (r *fakeReservationRepository) ListExpiredHolding(ctx context.Context, now time.Time, limit int) ([]domain.Reservation, error) {
+	var result []domain.Reservation
+	for _, item := range r.reservations {
+		if item.Status == domain.ReservationStatusHolding && !item.ExpiresAt.IsZero() && !item.ExpiresAt.After(now) {
+			result = append(result, *item)
+		}
+	}
+	if limit > 0 && len(result) > limit {
+		result = result[:limit]
+	}
+	return result, nil
+}
+
+func (r *fakeOrderRepository) HasOrderForReservation(ctx context.Context, reservationID int64) (bool, error) {
+	for _, order := range r.orders {
+		if order.ReservationID == reservationID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 type fakeReservationRepository struct {

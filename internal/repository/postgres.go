@@ -499,6 +499,27 @@ func (r *PostgresReservationRepository) CreateFromEventSection(ctx context.Conte
 	return nil
 }
 
+// ListExpiredHolding 依逾時順序列出尚未建單的保留紀錄。
+func (r *PostgresReservationRepository) ListExpiredHolding(ctx context.Context, now time.Time, limit int) ([]domain.Reservation, error) {
+	rows, err := r.queries.ListExpiredHoldingReservations(ctx, db.ListExpiredHoldingReservationsParams{
+		ExpiresAt: Timestamp(now),
+		Limit:     int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	reservations := make([]domain.Reservation, 0, len(rows))
+	for _, row := range rows {
+		reservations = append(reservations, *toDomainReservation(row))
+	}
+	return reservations, nil
+}
+
+// HasOrderForReservation 檢查保留紀錄是否已建立訂單。
+func (r *PostgresOrderRepository) HasOrderForReservation(ctx context.Context, reservationID int64) (bool, error) {
+	return r.queries.HasOrderForReservation(ctx, reservationID)
+}
+
 func (r *PostgresOrderRepository) FindByID(ctx context.Context, orderID int64) (*domain.Order, error) {
 	record, err := r.queries.GetOrderByID(ctx, orderID)
 	if err != nil {

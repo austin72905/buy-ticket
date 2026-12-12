@@ -3,8 +3,6 @@ package controller
 import (
 	"net/http"
 
-	"buy-ticket/api-booking/domain"
-	"buy-ticket/api-booking/service"
 	"buy-ticket/internal/apperror"
 	"buy-ticket/internal/httpapi"
 	"buy-ticket/internal/session"
@@ -12,49 +10,32 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const currentUserContextKey = "current_user"
+const currentUserIDKey = "current_user_id"
 
-func AttachCurrentUser(authService *service.AuthService, sessionStore session.SessionStore) gin.HandlerFunc {
+// RequireAuth 驗證會員是否登入，僅將會員編號存入請求上下文。
+func RequireAuth(sessions session.SessionStore) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		token, err := ctx.Cookie(sessionCookieName)
 		if err != nil || token == "" {
-			ctx.Next()
-			return
-		}
-
-		userID, sessionErr := sessionStore.Get(ctx.Request.Context(), session.SessionKindUser, token)
-		if sessionErr != nil {
-			ctx.Next()
-			return
-		}
-
-		user, serviceErr := authService.GetMe(ctx.Request.Context(), userID)
-		if serviceErr == nil {
-			ctx.Set(currentUserContextKey, user)
-		}
-
-		ctx.Next()
-	}
-}
-
-func RequireAuth() gin.HandlerFunc {
-	return func(ctx *gin.Context) {
-		if _, ok := CurrentUser(ctx); !ok {
 			httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 			ctx.Abort()
 			return
 		}
 
+		userID, err := sessions.Get(ctx.Request.Context(), session.SessionKindUser, token)
+		if err != nil || userID <= 0 {
+			httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
+			ctx.Abort()
+			return
+		}
+
+		ctx.Set(currentUserIDKey, userID)
 		ctx.Next()
 	}
 }
 
-func CurrentUser(ctx *gin.Context) (*domain.User, bool) {
-	value, exists := ctx.Get(currentUserContextKey)
-	if !exists {
-		return nil, false
-	}
-
-	user, ok := value.(*domain.User)
-	return user, ok
+// CurrentUserID 取得已通過驗證的會員編號。
+func CurrentUserID(ctx *gin.Context) (int64, bool) {
+	userID := ctx.GetInt64(currentUserIDKey)
+	return userID, userID > 0
 }

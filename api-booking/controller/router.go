@@ -16,22 +16,20 @@ func Register(router gin.IRouter, cfg conf.HTTP, pool *pgxpool.Pool, booking *bo
 	tickets := NewBookingController(booking)
 	tickets.QueueJoinMaxInFlight = cfg.Admission.MaxInFlight
 	tickets.QueueJoinRetryAfter = cfg.Admission.RetryAfter
-	public := router.Group("/", AttachCurrentUser(auth.AuthService, auth.SessionStore))
-	registerAuthRoutes(public, auth)
-	registerBookingRoutes(public, tickets)
+	registerAuthRoutes(router, auth)
+	registerBookingRoutes(router, tickets, sessions)
 }
 
 func registerAuthRoutes(router gin.IRouter, c *AuthController) {
 	router.POST("/auth/register", c.Register)
 	router.POST("/auth/login", c.Login)
 
-	authenticated := router.Group("/")
-	authenticated.Use(AttachCurrentUser(c.AuthService, c.SessionStore), RequireAuth())
+	authenticated := router.Group("/", RequireAuth(c.SessionStore))
 	authenticated.POST("/auth/logout", c.Logout)
 	authenticated.GET("/me", c.Me)
 }
 
-func registerBookingRoutes(router gin.IRouter, c *BookingController) {
+func registerBookingRoutes(router gin.IRouter, c *BookingController, sessions session.SessionStore) {
 	router.GET("/sale/status", c.GetSaleStatus)
 	router.GET("/queue/status/:queueToken", c.GetQueueStatus)
 	router.GET("/events", c.ListEvents)
@@ -45,8 +43,7 @@ func registerBookingRoutes(router gin.IRouter, c *BookingController) {
 	router.POST("/payments/provider/ecpay/callback", c.HandleECPayCallback)
 
 	// 以下路由都要求會員登入
-	authenticated := router.Group("/")
-	authenticated.Use(RequireAuth())
+	authenticated := router.Group("/", RequireAuth(sessions))
 	authenticated.GET("/me/reservations", c.ListUserReservations)
 	authenticated.GET("/me/orders", c.ListUserOrders)
 	authenticated.GET("/me/payments", c.ListUserPayments)

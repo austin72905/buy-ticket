@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"buy-ticket/api-booking/service"
+	"buy-ticket/internal/apperror"
 	"buy-ticket/internal/httpapi"
 	"buy-ticket/internal/session"
 
@@ -89,7 +90,17 @@ func (c *AuthController) Logout(ctx *gin.Context) {
 }
 
 func (c *AuthController) Me(ctx *gin.Context) {
-	user, _ := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
+	if !ok {
+		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
+		return
+	}
+
+	user, err := c.AuthService.GetMe(ctx.Request.Context(), userID)
+	if err != nil {
+		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
+		return
+	}
 	ctx.JSON(http.StatusOK, newUserResponse(user))
 }
 

@@ -46,6 +46,7 @@ type Querier interface {
 	GetSectionByEventAndID(ctx context.Context, arg GetSectionByEventAndIDParams) (GetSectionByEventAndIDRow, error)
 	GetUserByEmail(ctx context.Context, email string) (GetUserByEmailRow, error)
 	GetUserByID(ctx context.Context, id int64) (GetUserByIDRow, error)
+	HasOrderForReservation(ctx context.Context, reservationID int64) (bool, error)
 	ListAdminAuditLogs(ctx context.Context, arg ListAdminAuditLogsParams) ([]ListAdminAuditLogsRow, error)
 	ListAdminEventSections(ctx context.Context, arg ListAdminEventSectionsParams) ([]ListAdminEventSectionsRow, error)
 	ListAdminEvents(ctx context.Context, organizerID int64) ([]ListAdminEventsRow, error)

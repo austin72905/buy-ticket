@@ -71,6 +71,19 @@ func NewRedisQueueStore(client *infraredis.Client, releaseLimit int) *RedisQueue
 	}
 }
 
+/*
+*
+*
+*	加入列隊
+*
+*	使用soredset
+*
+*	1. 使用 Redis INCR 取得排隊流水號。
+*	2. 使用 Redis ZADD 加入等待佇列。
+*	3. 回傳 queue_token。
+*
+*
+ */
 func (s *RedisQueueStore) Join(ctx context.Context, input JoinQueueInput, now time.Time) (*QueueStatusSnapshot, error) {
 	key := queueUserEventKey(input.EventID, input.UserID)
 	if queueToken, err := s.client.Get(ctx, redisUserEventKey(key)).Result(); err == nil {
@@ -81,16 +94,20 @@ func (s *RedisQueueStore) Join(ctx context.Context, input JoinQueueInput, now ti
 	}
 
 	queueToken := generateQueueToken(now)
+	// 獲取序號 , 並+1
 	sequence, err := s.client.Incr(ctx, redisEventSeqKey(input.EventID)).Result()
 	if err != nil {
 		return nil, err
 	}
+	// 將會員加入sorted set
 	if err := s.client.ZAdd(ctx, redisWaitingQueueKey(input.EventID), goredis.Z{
 		Score:  float64(sequence),
 		Member: queueToken,
 	}).Err(); err != nil {
 		return nil, err
 	}
+
+	// 更新目前有人等待的活動，讓排成可以清除
 	if err := s.client.SAdd(ctx, redisActiveEventsKey(), strconv.FormatInt(input.EventID, 10)).Err(); err != nil {
 		return nil, err
 	}
@@ -131,7 +148,11 @@ func (s *RedisQueueStore) Get(ctx context.Context, queueToken string, now time.T
 		return nil, err
 	}
 
+	// 查詢使用者目前的排隊位置，並計算前方等待人數及預估等待時間
+	// waiting queue  負責管理還沒取得購票資格的人。
 	rank, err := s.client.ZRank(ctx, redisWaitingQueueKey(snapshot.EventID), queueToken).Result()
+
+	// 	更新排名會隨著前面的人離開而改變
 	if err == nil {
 		snapshot.QueuePosition = rank + 1
 		snapshot.AheadCount = rank
@@ -139,7 +160,12 @@ func (s *RedisQueueStore) Get(ctx context.Context, queueToken string, now time.T
 		return snapshot, nil
 	}
 
-	if _, err := s.client.ZRank(ctx, redisReadyQueueKey(snapshot.EventID), queueToken).Result(); err == nil {
+	// ready queue 是用來管理，已取得購票資格，但尚未建立訂單的人
+	// 由 背景排程負責放行的
+	// 如果用戶已經在set 裡面 err == nil
+	// PurchaseToken 也是由背景排程在放行時寫入 Snapshot。所以不是這裡寫
+	if _, err := s.client.ZScore(ctx, redisReadyQueueKey(snapshot.EventID), queueToken).Result(); err == nil {
+
 		snapshot.QueuePosition = 0
 		snapshot.AheadCount = 0
 		snapshot.EstimatedWaitSeconds = 0
@@ -503,38 +529,47 @@ func (s *RedisQueueStore) saveSnapshot(ctx context.Context, snapshot QueueStatus
 	return s.client.Set(ctx, redisQueueTokenKey(snapshot.QueueToken), payload, time.Until(snapshot.ExpiredAt)).Err()
 }
 
+// 對應活動的等待佇列（Sorted Set），以排隊憑證為成員、流水號為分數，依序放行。
 func redisWaitingQueueKey(eventID int64) string {
 	return "queue:waiting:" + strconv.FormatInt(eventID, 10)
 }
 
+// 對應活動已放行的排隊憑證集合（Sorted Set），用來計算尚可放行的人數。
 func redisReadyQueueKey(eventID int64) string {
 	return "queue:ready:" + strconv.FormatInt(eventID, 10)
 }
 
+// 對應活動的排隊計數器（String），每次加入排隊時用 INCR 取得下一個流水號。
 func redisEventSeqKey(eventID int64) string {
 	return "queue:event:" + strconv.FormatInt(eventID, 10) + ":seq"
 }
 
+// 對應排隊憑證的狀態快照（String），以 JSON 記錄會員、活動、排隊狀態及購票資格。
 func redisQueueTokenKey(queueToken string) string {
 	return redisQueueTokenKeyPrefix() + queueToken
 }
 
+// 提供狀態快照的鍵前綴，讓 Go 與 Lua 放行腳本都能加上排隊憑證組成完整鍵名。
 func redisQueueTokenKeyPrefix() string {
 	return "queue:token:"
 }
 
+// 將購票憑證對應到排隊憑證（String），供保留票券與建立訂單時查驗購票資格。
 func redisPurchaseTokenKey(purchaseToken string) string {
 	return redisPurchaseTokenKeyPrefix() + purchaseToken
 }
 
+// 提供購票憑證的鍵前綴，讓 Go 與 Lua 放行腳本使用相同的鍵名格式。
 func redisPurchaseTokenKeyPrefix() string {
 	return "queue:purchase:"
 }
 
+// 以「活動 ID:會員 ID」查找排隊憑證（String），用來檢查會員是否已加入該活動的排隊佇列。
 func redisUserEventKey(key string) string {
 	return "queue:user:event:" + key
 }
 
+// 有人等待或已放行的活動 ID 集合（Set），供背景排程放行及清理過期憑證。
 func redisActiveEventsKey() string {
 	return "queue:events:active"
 }

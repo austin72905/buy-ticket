@@ -1,3 +1,6 @@
+-- name: HasOrderForReservation :one
+SELECT EXISTS (SELECT 1 FROM orders WHERE reservation_id = $1);
+
 -- name: GetOrderByID :one
 SELECT
     id,

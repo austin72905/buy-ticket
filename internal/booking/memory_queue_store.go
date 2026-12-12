@@ -304,6 +304,7 @@ func isQueueStatusActive(snapshot QueueStatusSnapshot, now time.Time) bool {
 	return snapshot.Status == QueueStatusWaiting || snapshot.Status == QueueStatusReady
 }
 
+// 產生queue token
 func generateQueueToken(now time.Time) string {
 	return generateToken("qt", now)
 }

@@ -391,6 +391,35 @@ func (r *MemorySectionRepository) Save(ctx context.Context, section *domain.Sect
 	return nil
 }
 
+// ListExpiredHolding 列出已逾時的保留紀錄，交由服務確認建單狀態。
+func (r *MemoryReservationRepository) ListExpiredHolding(ctx context.Context, now time.Time, limit int) ([]domain.Reservation, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var result []domain.Reservation
+	for _, item := range r.reservations {
+		if item.Status == domain.ReservationStatusHolding && !item.ExpiresAt.IsZero() && !item.ExpiresAt.After(now) {
+			result = append(result, *item)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ExpiresAt.Before(result[j].ExpiresAt) })
+	if limit > 0 && len(result) > limit {
+		result = result[:limit]
+	}
+	return result, nil
+}
+
+// HasOrderForReservation 檢查保留紀錄是否已建立訂單。
+func (r *MemoryOrderRepository) HasOrderForReservation(ctx context.Context, reservationID int64) (bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, order := range r.orders {
+		if order.ReservationID == reservationID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 type MemoryReservationRepository struct {
 	mu           sync.RWMutex
 	reservations map[int64]*domain.Reservation

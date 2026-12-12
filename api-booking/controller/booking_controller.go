@@ -51,15 +51,16 @@ func (c *BookingController) JoinQueue(ctx *gin.Context) {
 		return
 	}
 
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
 	}
 
+	// 加入列隊
 	status, err := c.BookingService.JoinQueue(ctx.Request.Context(), bookingcore.JoinQueueInput{
 		EventID:    request.EventID,
-		UserID:     user.ID,
+		UserID:     userID,
 		ClientID:   request.ClientID,
 		RequestID:  request.RequestID,
 		Channel:    request.Channel,
@@ -84,6 +85,8 @@ func (c *BookingController) JoinQueue(ctx *gin.Context) {
 // @Failure 404 {object} httpapi.ErrorResponse
 // @Router /queue/status/{queueToken} [get]
 func (c *BookingController) GetQueueStatus(ctx *gin.Context) {
+
+	// 有 queueToken 才可以來 確認是否可以拿到purchase token
 	queueToken := ctx.Param("queueToken")
 	if queueToken == "" {
 		httpapi.WriteError(ctx, http.StatusBadRequest, errors.New("invalid queue token"))
@@ -242,13 +245,13 @@ func (c *BookingController) GetAvailability(ctx *gin.Context) {
 // @Failure 401 {object} httpapi.ErrorResponse
 // @Router /me/reservations [get]
 func (c *BookingController) ListUserReservations(ctx *gin.Context) {
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
 	}
 
-	reservations, err := c.BookingService.ListReservationsByUserID(ctx.Request.Context(), user.ID)
+	reservations, err := c.BookingService.ListReservationsByUserID(ctx.Request.Context(), userID)
 	if err != nil {
 		httpapi.WriteError(ctx, http.StatusNotFound, err)
 		return
@@ -271,13 +274,13 @@ func (c *BookingController) ListUserReservations(ctx *gin.Context) {
 // @Failure 401 {object} httpapi.ErrorResponse
 // @Router /me/orders [get]
 func (c *BookingController) ListUserOrders(ctx *gin.Context) {
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
 	}
 
-	orders, err := c.BookingService.ListOrdersByUserID(ctx.Request.Context(), user.ID)
+	orders, err := c.BookingService.ListOrdersByUserID(ctx.Request.Context(), userID)
 	if err != nil {
 		httpapi.WriteError(ctx, http.StatusNotFound, err)
 		return
@@ -300,13 +303,13 @@ func (c *BookingController) ListUserOrders(ctx *gin.Context) {
 // @Failure 401 {object} httpapi.ErrorResponse
 // @Router /me/payments [get]
 func (c *BookingController) ListUserPayments(ctx *gin.Context) {
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
 	}
 
-	payments, err := c.BookingService.ListPaymentsByUserID(ctx.Request.Context(), user.ID)
+	payments, err := c.BookingService.ListPaymentsByUserID(ctx.Request.Context(), userID)
 	if err != nil {
 		httpapi.WriteError(ctx, http.StatusNotFound, err)
 		return
@@ -425,14 +428,14 @@ func (c *BookingController) ReserveTicket(ctx *gin.Context) {
 		return
 	}
 
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
 	}
-
+	// 選票
 	reservation, err := c.BookingService.ReserveTicket(ctx.Request.Context(), bookingcore.ReserveTicketInput{
-		UserID:        user.ID,
+		UserID:        userID,
 		EventID:       request.EventID,
 		SectionID:     request.SectionID,
 		Quantity:      request.Quantity,
@@ -464,7 +467,7 @@ func (c *BookingController) CreateOrder(ctx *gin.Context) {
 		return
 	}
 
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
@@ -475,7 +478,7 @@ func (c *BookingController) CreateOrder(ctx *gin.Context) {
 		httpapi.WriteError(ctx, http.StatusBadRequest, err)
 		return
 	}
-	if reservation.UserID != user.ID {
+	if reservation.UserID != userID {
 		httpapi.WriteError(ctx, http.StatusForbidden, apperror.ErrUnauthorized)
 		return
 	}
@@ -512,7 +515,7 @@ func (c *BookingController) PayOrder(ctx *gin.Context) {
 		return
 	}
 
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
@@ -523,7 +526,7 @@ func (c *BookingController) PayOrder(ctx *gin.Context) {
 		httpapi.WriteError(ctx, http.StatusBadRequest, err)
 		return
 	}
-	if order.UserID != user.ID {
+	if order.UserID != userID {
 		httpapi.WriteError(ctx, http.StatusForbidden, apperror.ErrUnauthorized)
 		return
 	}
@@ -542,7 +545,7 @@ func (c *BookingController) PayOrder(ctx *gin.Context) {
 	if idempotencyKey != "" {
 		record, replay, err := c.BookingService.BeginPaymentIdempotency(ctx.Request.Context(), bookingcore.BeginIdempotencyInput{
 			Key:         idempotencyKey,
-			UserID:      user.ID,
+			UserID:      userID,
 			Endpoint:    paymentIdempotencyRoute,
 			RequestHash: requestHash,
 			Now:         time.Now(),
@@ -577,7 +580,7 @@ func (c *BookingController) PayOrder(ctx *gin.Context) {
 			httpapi.WriteError(ctx, http.StatusBadRequest, err)
 			return
 		}
-		if err := c.BookingService.CompletePaymentIdempotency(ctx.Request.Context(), user.ID, idempotencyKey, paymentIdempotencyRoute, http.StatusOK, responseBody, time.Now()); err != nil {
+		if err := c.BookingService.CompletePaymentIdempotency(ctx.Request.Context(), userID, idempotencyKey, paymentIdempotencyRoute, http.StatusOK, responseBody, time.Now()); err != nil {
 			httpapi.WriteError(ctx, http.StatusBadRequest, err)
 			return
 		}
@@ -605,7 +608,7 @@ func (c *BookingController) StartPayment(ctx *gin.Context) {
 		return
 	}
 
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
@@ -616,7 +619,7 @@ func (c *BookingController) StartPayment(ctx *gin.Context) {
 		httpapi.WriteError(ctx, http.StatusBadRequest, err)
 		return
 	}
-	if order.UserID != user.ID {
+	if order.UserID != userID {
 		httpapi.WriteError(ctx, http.StatusForbidden, apperror.ErrUnauthorized)
 		return
 	}
@@ -718,7 +721,7 @@ func (c *BookingController) ExpireReservation(ctx *gin.Context) {
 		return
 	}
 
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
@@ -729,7 +732,7 @@ func (c *BookingController) ExpireReservation(ctx *gin.Context) {
 		httpapi.WriteError(ctx, http.StatusBadRequest, err)
 		return
 	}
-	if reservation.UserID != user.ID {
+	if reservation.UserID != userID {
 		httpapi.WriteError(ctx, http.StatusForbidden, apperror.ErrUnauthorized)
 		return
 	}
@@ -763,7 +766,7 @@ func (c *BookingController) CancelReservation(ctx *gin.Context) {
 		return
 	}
 
-	user, ok := CurrentUser(ctx)
+	userID, ok := CurrentUserID(ctx)
 	if !ok {
 		httpapi.WriteError(ctx, http.StatusUnauthorized, apperror.ErrUnauthorized)
 		return
@@ -774,7 +777,7 @@ func (c *BookingController) CancelReservation(ctx *gin.Context) {
 		httpapi.WriteError(ctx, http.StatusBadRequest, err)
 		return
 	}
-	if reservation.UserID != user.ID {
+	if reservation.UserID != userID {
 		httpapi.WriteError(ctx, http.StatusForbidden, apperror.ErrUnauthorized)
 		return
 	}

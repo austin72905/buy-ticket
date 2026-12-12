@@ -132,6 +132,7 @@ const (
 	QueueStatusExpired QueueStatus = 3
 )
 
+// 記錄某一位使用者在某一場活動的排隊狀態的 Go struct
 type QueueStatusSnapshot struct {
 	QueueToken             string
 	QueueSequence          int64
@@ -203,6 +204,19 @@ func NewBookingService(
 
 	return bookingService
 }
+
+/*
+*   選擇票區，保留選票
+*	1. ValidatePurchaseToken()       驗證購票資格
+*	2. FindByID()                    查詢活動
+*	3. IsOnSale()                    檢查是否開賣
+*   4. FindActiveByUserAndEvent()    檢查重複保留
+*   5. FindByEventAndID()            查詢票區
+*   6. StockStore.Reserve()          扣除 Redis 庫存
+*   7. ReserveInventory()             扣除 PostgreSQL 庫存
+*   8. CreateFromEventSection()      建立保留紀錄
+*
+ */
 
 func (s *BookingService) ReserveTicket(ctx context.Context, input ReserveTicketInput) (*domain.Reservation, error) {
 	if input.PurchaseToken == "" {
@@ -336,7 +350,18 @@ func (s *BookingService) CreateOrder(ctx context.Context, input CreateOrderInput
 		UpdatedAt:     now,
 	}
 
-	if err := s.OrderRepo.CreateFromReservation(ctx, order, reservation); err != nil {
+	// 建單與逾時回補鎖定同一筆保留紀錄，避免回補後仍建立訂單。
+	err = s.withTx(ctx, func(repos bookingRepos) error {
+		locked, err := findReservationForUpdate(ctx, repos.reservation, input.ReservationID)
+		if err != nil {
+			return err
+		}
+		if !locked.IsActive(time.Now()) {
+			return ErrReservationNotActive
+		}
+		return repos.order.CreateFromReservation(ctx, order, locked)
+	})
+	if err != nil {
 		_ = s.QueueStore.RestorePurchaseToken(ctx, *queueSnapshot)
 		return nil, err
 	}
@@ -562,6 +587,32 @@ func (s *BookingService) SweepExpiredOrders(ctx context.Context, input SweepExpi
 	return expiredCount, nil
 }
 
+// SweepExpiredReservations 回補逾時且尚未建立訂單的保留庫存。
+func (s *BookingService) SweepExpiredReservations(ctx context.Context, now time.Time, limit int) (int, error) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	items, err := s.ReservationRepo.ListExpiredHolding(ctx, now, limit)
+	if err != nil {
+		return 0, err
+	}
+
+	count := 0
+	var failures []error
+	for _, item := range items {
+		_, err := s.ExpireReservation(ctx, ExpireReservationInput{ReservationID: item.ID, ExpiredAt: now})
+		if err == nil {
+			count++
+		} else if !errors.Is(err, ErrReservationCannotClose) {
+			failures = append(failures, fmt.Errorf("expire reservation %d: %w", item.ID, err))
+		}
+	}
+	return count, errors.Join(failures...)
+}
+
 func (s *BookingService) ExpireReservation(ctx context.Context, input ExpireReservationInput) (*domain.Reservation, error) {
 	var reservation *domain.Reservation
 	var releasedSection *domain.Section
@@ -575,7 +626,15 @@ func (s *BookingService) ExpireReservation(ctx context.Context, input ExpireRese
 			return err
 		}
 
-		if !reservation.Expire(input.ExpiredAt) {
+		// 掃描後可能已有新訂單，取得保留紀錄的列鎖後再確認一次。
+		if reservation.ExpiresAt.After(input.ExpiredAt) || reservation.Status != domain.ReservationStatusHolding {
+			return ErrReservationCannotClose
+		}
+		hasOrder, err := repos.order.HasOrderForReservation(ctx, reservation.ID)
+		if err != nil {
+			return err
+		}
+		if hasOrder || !reservation.Expire(input.ExpiredAt) {
 			return ErrReservationCannotClose
 		}
 
@@ -749,6 +808,7 @@ func (s *BookingService) GetSaleStatus(ctx context.Context, eventID int64, now t
 	}, nil
 }
 
+// 加入列隊
 func (s *BookingService) JoinQueue(ctx context.Context, input JoinQueueInput, now time.Time) (*QueueStatusSnapshot, error) {
 	event, err := s.EventRepo.FindByID(ctx, input.EventID)
 	if err != nil {

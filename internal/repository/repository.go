@@ -37,6 +37,7 @@ type SectionRepository interface {
 }
 
 type ReservationRepository interface {
+	ListExpiredHolding(ctx context.Context, now time.Time, limit int) ([]domain.Reservation, error)
 	FindByID(ctx context.Context, reservationID int64) (*domain.Reservation, error)
 	FindActiveByUserAndEvent(ctx context.Context, userID, eventID int64, now time.Time) (*domain.Reservation, error)
 	ListByUserID(ctx context.Context, userID int64) ([]domain.Reservation, error)
@@ -50,6 +51,7 @@ type ReservationStateRepository interface {
 }
 
 type OrderRepository interface {
+	HasOrderForReservation(ctx context.Context, reservationID int64) (bool, error)
 	FindByID(ctx context.Context, orderID int64) (*domain.Order, error)
 	FindByOrderNo(ctx context.Context, orderNo string) (*domain.Order, error)
 	ListExpiredPending(ctx context.Context, now time.Time, limit int) ([]domain.Order, error)
