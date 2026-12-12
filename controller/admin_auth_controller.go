@@ -25,15 +25,6 @@ func NewAdminAuthController(adminAuthService *service.AdminAuthService, sessionS
 	}
 }
 
-func (c *AdminAuthController) RegisterRoutes(router gin.IRouter) {
-	router.POST("/admin/auth/login", c.Login)
-
-	authenticated := router.Group("/admin")
-	authenticated.Use(AttachCurrentAdmin(c.AdminAuthService, c.SessionStore), RequireAdmin())
-	authenticated.POST("/auth/logout", c.Logout)
-	authenticated.GET("/me", c.Me)
-}
-
 // AdminLogin godoc
 // @Summary Admin login
 // @Description Login with an admin account and create an admin session cookie.

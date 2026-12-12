@@ -25,16 +25,6 @@ func NewAuthController(authService *service.AuthService, sessionStore service.Se
 	}
 }
 
-func (c *AuthController) RegisterRoutes(router gin.IRouter) {
-	router.POST("/auth/register", c.Register)
-	router.POST("/auth/login", c.Login)
-
-	authenticated := router.Group("/")
-	authenticated.Use(AttachCurrentUser(c.AuthService, c.SessionStore), RequireAuth())
-	authenticated.POST("/auth/logout", c.Logout)
-	authenticated.GET("/me", c.Me)
-}
-
 func (c *AuthController) Register(ctx *gin.Context) {
 	var request RegisterRequest
 	if err := ctx.ShouldBindJSON(&request); err != nil {

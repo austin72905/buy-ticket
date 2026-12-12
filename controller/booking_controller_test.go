@@ -94,7 +94,7 @@ func TestBookingControllerGetQueueStatus(t *testing.T) {
 
 		controller := NewBookingController(bookingService)
 		router := gin.New()
-		controller.RegisterRoutes(router)
+		registerBookingRoutes(router, controller)
 
 		req := httptest.NewRequest(http.MethodGet, "/queue/status/qt_001", nil)
 		resp := httptest.NewRecorder()
@@ -121,7 +121,7 @@ func TestBookingControllerGetQueueStatus(t *testing.T) {
 			PaymentAttemptRepo: repository.NewMemoryPaymentAttemptRepository(nil),
 		}))
 		router := gin.New()
-		controller.RegisterRoutes(router)
+		registerBookingRoutes(router, controller)
 
 		req := httptest.NewRequest(http.MethodGet, "/queue/status/qt_not_found", nil)
 		resp := httptest.NewRecorder()
@@ -162,7 +162,7 @@ func TestBookingControllerJoinQueue(t *testing.T) {
 			t.Fatalf("create session failed: %v", err)
 		}
 		router.Use(AttachCurrentUser(service.NewAuthService(userRepo), sessionStore))
-		controller.RegisterRoutes(router)
+		registerBookingRoutes(router, controller)
 
 		body := `{"event_id":1,"client_id":"web-device-001","request_id":"req-001","channel":"web"}`
 		req := httptest.NewRequest(http.MethodPost, "/queue/join", bytes.NewBufferString(body))
@@ -258,7 +258,7 @@ func TestBookingControllerHandleECPayCallback(t *testing.T) {
 
 		controller := NewBookingController(bookingService)
 		router := gin.New()
-		controller.RegisterRoutes(router)
+		registerBookingRoutes(router, controller)
 
 		form := url.Values{}
 		form.Set("MerchantTradeNo", "MT-CB-HTTP-001")
@@ -319,7 +319,7 @@ func TestBookingControllerStartPayment(t *testing.T) {
 			t.Fatalf("create session failed: %v", err)
 		}
 		router.Use(AttachCurrentUser(service.NewAuthService(userRepo), sessionStore))
-		controller.RegisterRoutes(router)
+		registerBookingRoutes(router, controller)
 
 		req := httptest.NewRequest(http.MethodPost, "/payments/start", bytes.NewBufferString(`{"order_id":20,"method":"credit_card","provider":"mock_ecpay"}`))
 		req.Header.Set("Content-Type", "application/json")

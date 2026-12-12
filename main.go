@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"log/slog"
-	"net/http/pprof"
 	"os"
 	"time"
 
 	"buy-ticket/controller"
 	db "buy-ticket/db/sqlc"
-	docs "buy-ticket/docs"
 	"buy-ticket/observability"
 	"buy-ticket/repository"
 	"buy-ticket/service"
@@ -18,10 +16,7 @@ import (
 	infrapostgres "github.com/austin72905/go-infra/postgres"
 	infraredis "github.com/austin72905/go-infra/redis"
 	infrascheduler "github.com/austin72905/go-infra/scheduler"
-	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
-	swaggerFiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 // 這些檔案一起打包進去binary
@@ -148,39 +143,11 @@ func registerHTTPServer(
 	bookingController.QueueJoinRetryAfter = queueJoinRetryAfter(cfg)
 
 	router := runtime.Web.Router()
-	router.Use(controller.RecoveryMiddleware())
-	router.Use(controller.RequestIDMiddleware())
-	router.Use(controller.RequestLoggingMiddleware())
-	router.Use(controller.AttachCurrentUser(authService, sessionStore))
-	docs.SwaggerInfo.BasePath = "/"
-	router.GET("/healthz", func(ctx *gin.Context) {
-		ctx.JSON(200, gin.H{"status": "ok"})
-	})
-	if cfg.App.PprofEnabled {
-		registerPprofRoutes(router)
-		slog.Info("pprof routes enabled")
-	}
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-	authController.RegisterRoutes(router)
-	adminAuthController.RegisterRoutes(router)
-	adminController.RegisterRoutes(router)
-	bookingController.RegisterRoutes(router)
+	controller.RegisterRoutes(router, authController, adminAuthController, adminController, bookingController, cfg.App.PprofEnabled)
 
 	addr := cfg.App.ServerAddr
 	runtime.Web.Listen(addr)
 	slog.Info("server configured", "addr", addr)
-}
-
-func registerPprofRoutes(router gin.IRouter) {
-	router.GET("/debug/pprof/", gin.WrapF(pprof.Index))
-	router.GET("/debug/pprof/cmdline", gin.WrapF(pprof.Cmdline))
-	router.GET("/debug/pprof/profile", gin.WrapF(pprof.Profile))
-	router.GET("/debug/pprof/symbol", gin.WrapF(pprof.Symbol))
-	router.POST("/debug/pprof/symbol", gin.WrapF(pprof.Symbol))
-	router.GET("/debug/pprof/trace", gin.WrapF(pprof.Trace))
-	router.GET("/debug/pprof/:profile", func(ctx *gin.Context) {
-		pprof.Handler(ctx.Param("profile")).ServeHTTP(ctx.Writer, ctx.Request)
-	})
 }
 
 func buildBookingService(runtime *infraapp.Runtime, cfg Config, repos *appRepositories) *service.BookingService {

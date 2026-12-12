@@ -27,27 +27,6 @@ func NewAdminController(adminAuthService *service.AdminAuthService, adminService
 	}
 }
 
-func (c *AdminController) RegisterRoutes(router gin.IRouter) {
-	admin := router.Group("/admin")
-	admin.Use(AttachCurrentAdmin(c.AdminAuthService, c.SessionStore), RequireAdmin())
-	admin.GET("/users", RequireAdminRole(domain.AdminRoleSuperAdmin), c.ListAdminUsers)
-	admin.POST("/users", RequireAdminRole(domain.AdminRoleSuperAdmin), c.CreateAdminUser)
-	admin.PATCH("/users/:adminUserId", RequireAdminRole(domain.AdminRoleSuperAdmin), c.UpdateAdminUser)
-	admin.GET("/organizers", RequireAdminRole(domain.AdminRoleSuperAdmin), c.ListOrganizers)
-	admin.POST("/organizers", RequireAdminRole(domain.AdminRoleSuperAdmin), c.CreateOrganizer)
-	admin.PATCH("/organizers/:organizerId", RequireAdminRole(domain.AdminRoleSuperAdmin), c.UpdateOrganizer)
-	admin.GET("/orders", c.ListOrders)
-	admin.POST("/orders/:orderId/reveal-sensitive", RequireAdminRole(domain.AdminRoleSuperAdmin), c.RevealOrderSensitive)
-	admin.GET("/events", c.ListEvents)
-	admin.POST("/events", c.CreateEvent)
-	admin.GET("/events/:eventId", c.GetEvent)
-	admin.PATCH("/events/:eventId", c.UpdateEvent)
-	admin.GET("/events/:eventId/sections", c.ListEventSections)
-	admin.POST("/events/:eventId/sections", c.CreateEventSection)
-	admin.PATCH("/events/:eventId/sections/:sectionId", c.UpdateEventSection)
-	admin.GET("/audit-logs", c.ListAuditLogs)
-}
-
 // AdminListUsers godoc
 // @Summary List admin users
 // @Description List backoffice admin users. Only SUPER_ADMIN can use this endpoint.

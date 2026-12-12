@@ -32,40 +32,6 @@ func NewBookingController(bookingService *service.BookingService) *BookingContro
 	}
 }
 
-func (c *BookingController) RegisterRoutes(router gin.IRouter) {
-	router.GET("/sale/status", c.GetSaleStatus)
-	router.GET("/queue/status/:queueToken", c.GetQueueStatus)
-	router.GET("/events", c.ListEvents)
-	router.GET("/events/:eventId", c.GetEvent)
-	router.GET("/events/:eventId/sections", c.GetSections)
-	router.GET("/events/:eventId/availability", c.GetAvailability)
-	router.GET("/reservations/:reservationId", c.GetReservation)
-	router.GET("/orders/:orderId", c.GetOrder)
-	router.GET("/orders/order-no/:orderNo", c.GetOrderByOrderNo)
-	router.GET("/payments/:paymentNo", c.GetPaymentByPaymentNo)
-	router.POST("/payments/provider/ecpay/callback", c.HandleECPayCallback)
-
-	// 以下掛在 authenticated 上的 route 都會先經過 RequireAuth()
-	authenticated := router.Group("/")
-	authenticated.Use(RequireAuth())
-	authenticated.GET("/me/reservations", c.ListUserReservations)
-	authenticated.GET("/me/orders", c.ListUserOrders)
-	authenticated.GET("/me/payments", c.ListUserPayments)
-	queueJoinHandlers := []gin.HandlerFunc{c.JoinQueue}
-	if c.QueueJoinMaxInFlight > 0 {
-		queueJoinHandlers = append([]gin.HandlerFunc{
-			QueueJoinBackpressure(c.QueueJoinMaxInFlight, c.QueueJoinRetryAfter),
-		}, queueJoinHandlers...)
-	}
-	authenticated.POST("/queue/join", queueJoinHandlers...) // 可以接多個handler  router.POST("/queue/join", RequireAuth(), QueueJoinBackpressure(...), c.JoinQueue)
-	authenticated.POST("/reservations", c.ReserveTicket)
-	authenticated.POST("/orders", c.CreateOrder)
-	authenticated.POST("/payments", c.PayOrder)
-	authenticated.POST("/payments/start", c.StartPayment)
-	authenticated.POST("/reservations/expire", c.ExpireReservation)
-	authenticated.POST("/reservations/cancel", c.CancelReservation)
-}
-
 // JoinQueue godoc
 // @Summary Join queue
 // @Description Join the queue for an event and return queue status.
