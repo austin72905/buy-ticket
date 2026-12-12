@@ -573,15 +573,6 @@ func (f *fakePaymentAttemptRepositoryForController) FindByMerchantTradeNo(ctx co
 	return nil, repository.ErrPaymentAttemptNotFound
 }
 
-func (f *fakePaymentAttemptRepositoryForController) FindByIdempotencyKey(ctx context.Context, orderID int64, idempotencyKey string) (*domain.PaymentAttempt, error) {
-	for _, attempt := range f.attempts {
-		if attempt.OrderID == orderID && attempt.IdempotencyKey != nil && *attempt.IdempotencyKey == idempotencyKey {
-			return attempt, nil
-		}
-	}
-	return nil, repository.ErrPaymentAttemptNotFound
-}
-
 func (f *fakePaymentAttemptRepositoryForController) ListByOrderID(ctx context.Context, orderID int64) ([]domain.PaymentAttempt, error) {
 	attempts := make([]domain.PaymentAttempt, 0)
 	for _, attempt := range f.attempts {

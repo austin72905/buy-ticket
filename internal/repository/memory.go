@@ -847,22 +847,6 @@ func (r *MemoryPaymentAttemptRepository) FindByMerchantTradeNo(ctx context.Conte
 	return nil, ErrPaymentAttemptNotFound
 }
 
-func (r *MemoryPaymentAttemptRepository) FindByIdempotencyKey(ctx context.Context, orderID int64, idempotencyKey string) (*domain.PaymentAttempt, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	for _, attempt := range r.attempts {
-		if attempt.OrderID != orderID || attempt.IdempotencyKey == nil || *attempt.IdempotencyKey != idempotencyKey {
-			continue
-		}
-
-		cloned := *attempt
-		return &cloned, nil
-	}
-
-	return nil, ErrPaymentAttemptNotFound
-}
-
 func (r *MemoryPaymentAttemptRepository) ListByOrderID(ctx context.Context, orderID int64) ([]domain.PaymentAttempt, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -920,10 +904,6 @@ func (r *MemoryPaymentAttemptRepository) Save(ctx context.Context, attempt *doma
 	if cloned.ID == 0 {
 		for _, existing := range r.attempts {
 			if existing.MerchantTradeNo == cloned.MerchantTradeNo {
-				return ErrUniqueConstraintViolation
-			}
-			if cloned.IdempotencyKey != nil && existing.OrderID == cloned.OrderID &&
-				existing.IdempotencyKey != nil && *existing.IdempotencyKey == *cloned.IdempotencyKey {
 				return ErrUniqueConstraintViolation
 			}
 		}

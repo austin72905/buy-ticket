@@ -780,24 +780,6 @@ func (r *PostgresPaymentAttemptRepository) FindByMerchantTradeNo(ctx context.Con
 	return toDomainPaymentAttemptFromGetPaymentAttemptByMerchantTradeNo(record), nil
 }
 
-func (r *PostgresPaymentAttemptRepository) FindByIdempotencyKey(ctx context.Context, orderID int64, idempotencyKey string) (*domain.PaymentAttempt, error) {
-	record, err := r.queries.GetPaymentAttemptByIdempotencyKey(ctx, db.GetPaymentAttemptByIdempotencyKeyParams{
-		OrderID: orderID,
-		IdempotencyKey: pgtype.Text{
-			String: idempotencyKey,
-			Valid:  true,
-		},
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrPaymentAttemptNotFound
-		}
-		return nil, err
-	}
-
-	return toDomainPaymentAttemptFromGetPaymentAttemptByIdempotencyKey(record), nil
-}
-
 func (r *PostgresPaymentAttemptRepository) ListByOrderID(ctx context.Context, orderID int64) ([]domain.PaymentAttempt, error) {
 	records, err := r.queries.ListPaymentAttemptsByOrderID(ctx, orderID)
 	if err != nil {
@@ -1347,10 +1329,6 @@ func toDomainPaymentAttemptFromCreatePaymentAttempt(record db.CreatePaymentAttem
 }
 
 func toDomainPaymentAttemptFromGetPaymentAttemptByMerchantTradeNo(record db.GetPaymentAttemptByMerchantTradeNoRow) *domain.PaymentAttempt {
-	return newDomainPaymentAttempt(record.ID, record.OrderID, record.PaymentID, record.IdempotencyKey, record.Provider, record.MerchantTradeNo, record.ProviderTradeNo, record.Method, record.Amount, record.Status, record.RequestPayload, record.ResponsePayload, record.CallbackPayload, record.FailureReason, record.ExpiresAt, record.SucceededAt, record.FailedAt, record.ReconcileAttempts, record.NextReconcileAt, record.LastReconcileError, record.CreatedAt, record.UpdatedAt)
-}
-
-func toDomainPaymentAttemptFromGetPaymentAttemptByIdempotencyKey(record db.GetPaymentAttemptByIdempotencyKeyRow) *domain.PaymentAttempt {
 	return newDomainPaymentAttempt(record.ID, record.OrderID, record.PaymentID, record.IdempotencyKey, record.Provider, record.MerchantTradeNo, record.ProviderTradeNo, record.Method, record.Amount, record.Status, record.RequestPayload, record.ResponsePayload, record.CallbackPayload, record.FailureReason, record.ExpiresAt, record.SucceededAt, record.FailedAt, record.ReconcileAttempts, record.NextReconcileAt, record.LastReconcileError, record.CreatedAt, record.UpdatedAt)
 }
 

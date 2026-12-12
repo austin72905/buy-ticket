@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,6 +26,7 @@ type BookingController struct {
 const (
 	idempotencyKeyHeader     = "Idempotency-Key"
 	paymentIdempotencyRoute  = "POST /payments"
+	startPaymentRoute        = "POST /payments/start"
 	paymentIdempotencyMaxLen = 255
 )
 
@@ -531,37 +533,8 @@ func (c *BookingController) PayOrder(ctx *gin.Context) {
 		return
 	}
 	// 檢查idempotency key
-	idempotencyKey := ctx.GetHeader(idempotencyKeyHeader)
-	if len(idempotencyKey) > paymentIdempotencyMaxLen {
-		httpapi.WriteError(ctx, http.StatusBadRequest, errors.New("idempotency key is too long"))
+	if _, ok := c.beginPayment(ctx, userID, paymentIdempotencyRoute, request); !ok {
 		return
-	}
-	requestHash, err := hashPaymentRequest(request)
-	if err != nil {
-		httpapi.WriteError(ctx, http.StatusBadRequest, err)
-		return
-	}
-
-	if idempotencyKey != "" {
-		record, replay, err := c.BookingService.BeginPaymentIdempotency(ctx.Request.Context(), bookingcore.BeginIdempotencyInput{
-			Key:         idempotencyKey,
-			UserID:      userID,
-			Endpoint:    paymentIdempotencyRoute,
-			RequestHash: requestHash,
-			Now:         time.Now(),
-		})
-		if err != nil {
-			if errors.Is(err, bookingcore.ErrIdempotencyConflict) || errors.Is(err, bookingcore.ErrIdempotencyInProgress) {
-				httpapi.WriteError(ctx, http.StatusConflict, err)
-				return
-			}
-			httpapi.WriteError(ctx, http.StatusBadRequest, err)
-			return
-		}
-		if replay {
-			ctx.Data(*record.ResponseStatus, "application/json; charset=utf-8", record.ResponseBody)
-			return
-		}
 	}
 
 	payment, err := c.BookingService.PayOrder(ctx.Request.Context(), bookingcore.PayOrderInput{
@@ -569,24 +542,10 @@ func (c *BookingController) PayOrder(ctx *gin.Context) {
 		Method:  request.Method,
 	})
 	if err != nil {
-		httpapi.WriteError(ctx, http.StatusBadRequest, err)
+		c.finishPaymentError(ctx, userID, paymentIdempotencyRoute, err)
 		return
 	}
-
-	response := newPaymentResponse(payment)
-	if idempotencyKey != "" {
-		responseBody, err := json.Marshal(response)
-		if err != nil {
-			httpapi.WriteError(ctx, http.StatusBadRequest, err)
-			return
-		}
-		if err := c.BookingService.CompletePaymentIdempotency(ctx.Request.Context(), userID, idempotencyKey, paymentIdempotencyRoute, http.StatusOK, responseBody, time.Now()); err != nil {
-			httpapi.WriteError(ctx, http.StatusBadRequest, err)
-			return
-		}
-	}
-
-	ctx.JSON(http.StatusOK, response)
+	c.finishPayment(ctx, userID, paymentIdempotencyRoute, http.StatusOK, newPaymentResponse(payment))
 }
 
 // StartPayment godoc
@@ -624,34 +583,24 @@ func (c *BookingController) StartPayment(ctx *gin.Context) {
 		return
 	}
 
-	idempotencyKey := ctx.GetHeader(idempotencyKeyHeader)
-	if len(idempotencyKey) > paymentIdempotencyMaxLen {
-		httpapi.WriteError(ctx, http.StatusBadRequest, errors.New("idempotency key is too long"))
-		return
-	}
-	requestPayload, err := json.Marshal(request)
-	if err != nil {
-		httpapi.WriteError(ctx, http.StatusBadRequest, err)
+	requestPayload, ok := c.beginPayment(ctx, userID, startPaymentRoute, request)
+	if !ok {
 		return
 	}
 	// 開始一次支付流程
 	attempt, err := c.BookingService.StartMockPaymentAttempt(ctx.Request.Context(), bookingcore.CreatePaymentAttemptInput{
 		OrderID:        request.OrderID,
-		IdempotencyKey: idempotencyKey,
+		IdempotencyKey: ctx.GetHeader(idempotencyKeyHeader),
 		Provider:       request.Provider,
 		Method:         request.Method,
 		RequestPayload: requestPayload,
 	})
 	if err != nil {
-		if errors.Is(err, bookingcore.ErrPaymentAttemptIdempotencyConflict) {
-			httpapi.WriteError(ctx, http.StatusConflict, err)
-			return
-		}
-		httpapi.WriteError(ctx, http.StatusBadRequest, err)
+		c.finishPaymentError(ctx, userID, startPaymentRoute, err)
 		return
 	}
 
-	ctx.JSON(http.StatusAccepted, newPaymentAttemptResponse(attempt))
+	c.finishPayment(ctx, userID, startPaymentRoute, http.StatusAccepted, newPaymentAttemptResponse(attempt))
 }
 
 // HandleECPayCallback godoc
@@ -794,12 +743,63 @@ func (c *BookingController) CancelReservation(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, newReservationResponse(reservation))
 }
 
-func hashPaymentRequest(request PayOrderRequest) (string, error) {
+// beginPayment 只讓首次取得冪等鍵的請求繼續付款，重送時直接回傳既有結果。
+func (c *BookingController) beginPayment(ctx *gin.Context, userID int64, endpoint string, request any) ([]byte, bool) {
+	key := ctx.GetHeader(idempotencyKeyHeader)
+	if len(key) > paymentIdempotencyMaxLen {
+		httpapi.WriteError(ctx, http.StatusBadRequest, errors.New("idempotency key is too long"))
+		return nil, false
+	}
 	payload, err := json.Marshal(request)
 	if err != nil {
-		return "", err
+		httpapi.WriteError(ctx, http.StatusBadRequest, err)
+		return nil, false
+	}
+	if key == "" {
+		return payload, true
 	}
 
 	sum := sha256.Sum256(payload)
-	return hex.EncodeToString(sum[:]), nil
+	record, replay, err := c.BookingService.BeginPaymentIdempotency(ctx.Request.Context(), bookingcore.BeginIdempotencyInput{
+		UserID: userID, Endpoint: endpoint, Key: key, RequestHash: hex.EncodeToString(sum[:]),
+	})
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, bookingcore.ErrIdempotencyConflict) || errors.Is(err, bookingcore.ErrIdempotencyInProgress) {
+			status = http.StatusConflict
+		}
+		httpapi.WriteError(ctx, status, err)
+		return nil, false
+	}
+	if replay {
+		ctx.Data(*record.ResponseStatus, "application/json; charset=utf-8", record.ResponseBody)
+		return nil, false
+	}
+	return payload, true
+}
+
+func (c *BookingController) finishPaymentError(ctx *gin.Context, userID int64, endpoint string, err error) {
+	status := http.StatusBadRequest
+	c.finishPayment(ctx, userID, endpoint, status, httpapi.ErrorBody(ctx, status, err))
+}
+
+func (c *BookingController) finishPayment(ctx *gin.Context, userID int64, endpoint string, status int, response any) {
+	key := ctx.GetHeader(idempotencyKeyHeader)
+	if key == "" {
+		ctx.JSON(status, response)
+		return
+	}
+	body, err := json.Marshal(response)
+	if err != nil {
+		httpapi.WriteError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	// 即使前端在付款後斷線，仍給資料庫有限時間保存回應。
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx.Request.Context()), 3*time.Second)
+	defer cancel()
+	if err := c.BookingService.CompletePaymentIdempotency(saveCtx, userID, key, endpoint, status, body, time.Now()); err != nil {
+		httpapi.WriteError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	ctx.Data(status, "application/json; charset=utf-8", body)
 }

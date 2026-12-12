@@ -74,7 +74,6 @@ type PaymentRepository interface {
 
 type PaymentAttemptRepository interface {
 	FindByMerchantTradeNo(ctx context.Context, merchantTradeNo string) (*domain.PaymentAttempt, error)
-	FindByIdempotencyKey(ctx context.Context, orderID int64, idempotencyKey string) (*domain.PaymentAttempt, error)
 	ListByOrderID(ctx context.Context, orderID int64) ([]domain.PaymentAttempt, error)
 	ListReconcileCandidates(ctx context.Context, now time.Time, cutoff time.Time, limit int, maxAttempts int) ([]domain.PaymentAttempt, error)
 	Save(ctx context.Context, attempt *domain.PaymentAttempt) error

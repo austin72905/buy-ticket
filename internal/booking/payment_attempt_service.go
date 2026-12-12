@@ -8,10 +8,8 @@ import (
 
 	"buy-ticket/internal/apperror"
 	"buy-ticket/internal/domain"
-	"buy-ticket/internal/repository"
 )
 
-var ErrPaymentAttemptIdempotencyConflict = apperror.New("PAYMENT_ATTEMPT_IDEMPOTENCY_CONFLICT", "payment attempt idempotency key reused with different request")
 var ErrPaymentAttemptRepositoryNotConfigured = errors.New("payment attempt repository is not configured")
 var ErrMockPaymentClientNotConfigured = apperror.New("PAYMENT_PROVIDER_NOT_CONFIGURED", "mock payment client is not configured")
 
@@ -25,28 +23,13 @@ type CreatePaymentAttemptInput struct {
 }
 
 func (s *BookingService) CreatePaymentAttempt(ctx context.Context, input CreatePaymentAttemptInput) (*domain.PaymentAttempt, error) {
-	attempt, _, err := s.createPaymentAttempt(ctx, input, normalizePaymentAttemptProvider(input.Provider))
-	return attempt, err
-}
-
-func (s *BookingService) createPaymentAttempt(ctx context.Context, input CreatePaymentAttemptInput, idempotencyProvider string) (*domain.PaymentAttempt, bool, error) {
 	provider := normalizePaymentAttemptProvider(input.Provider)
-	if input.IdempotencyKey != "" {
-		existingAttempt, err := s.PaymentAttemptRepo.FindByIdempotencyKey(ctx, input.OrderID, input.IdempotencyKey)
-		if err == nil {
-			return validateExistingPaymentAttempt(existingAttempt, input, idempotencyProvider)
-		}
-		if !errors.Is(err, repository.ErrPaymentAttemptNotFound) {
-			return nil, false, err
-		}
-	}
-
 	order, err := s.OrderRepo.FindByID(ctx, input.OrderID)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if order.Status != domain.OrderStatusPendingPayment {
-		return nil, false, ErrOrderCannotBePaid
+		return nil, ErrOrderCannotBePaid
 	}
 
 	now := time.Now()
@@ -65,43 +48,14 @@ func (s *BookingService) createPaymentAttempt(ctx context.Context, input CreateP
 	}
 
 	if err := s.PaymentAttemptRepo.Save(ctx, attempt); err != nil {
-		if !errors.Is(err, repository.ErrUniqueConstraintViolation) || input.IdempotencyKey == "" {
-			return nil, false, err
-		}
-
-		existingAttempt, findErr := s.PaymentAttemptRepo.FindByIdempotencyKey(ctx, input.OrderID, input.IdempotencyKey)
-		if findErr != nil {
-			return nil, false, err
-		}
-		return validateExistingPaymentAttempt(existingAttempt, input, idempotencyProvider)
+		return nil, err
 	}
-
-	return attempt, true, nil
-}
-
-func validateExistingPaymentAttempt(existing *domain.PaymentAttempt, input CreatePaymentAttemptInput, provider string) (*domain.PaymentAttempt, bool, error) {
-	if existing.OrderID != input.OrderID || existing.Method != input.Method || !paymentAttemptProviderMatches(provider, existing.Provider) {
-		return nil, false, ErrPaymentAttemptIdempotencyConflict
-	}
-	return existing, false, nil
+	return attempt, nil
 }
 
 // 開始一次支付流程
 func (s *BookingService) StartMockPaymentAttempt(ctx context.Context, input CreatePaymentAttemptInput) (*domain.PaymentAttempt, error) {
 	provider := normalizePaymentAttemptProvider(input.Provider)
-	if input.IdempotencyKey != "" {
-		existingAttempt, err := s.PaymentAttemptRepo.FindByIdempotencyKey(ctx, input.OrderID, input.IdempotencyKey)
-		if err == nil {
-			if existingAttempt.OrderID != input.OrderID || existingAttempt.Method != input.Method || !paymentAttemptProviderMatches(provider, existingAttempt.Provider) {
-				return nil, ErrPaymentAttemptIdempotencyConflict
-			}
-			return existingAttempt, nil
-		}
-		if !errors.Is(err, repository.ErrPaymentAttemptNotFound) {
-			return nil, err
-		}
-	}
-
 	paymentClient := s.MockPaymentClient
 	var providerSelectErr error
 	if s.MockPaymentRouter != nil {
@@ -120,18 +74,10 @@ func (s *BookingService) StartMockPaymentAttempt(ctx context.Context, input Crea
 		providerSelectErr = selectErr
 	}
 
-	attempt, created, err := s.createPaymentAttempt(ctx, input, provider)
+	attempt, err := s.CreatePaymentAttempt(ctx, input)
 	if err != nil {
 		return nil, err
 	}
-	if !created {
-		return attempt, nil
-	}
-
-	if attempt.Status != domain.PaymentAttemptStatusProcessing || len(attempt.ResponsePayload) > 0 {
-		return attempt, nil
-	}
-
 	if errors.Is(providerSelectErr, ErrPaymentProviderCircuitOpen) {
 		if !attempt.MarkTimeout(ErrPaymentProviderCircuitOpen.Error(), nil, time.Now()) {
 			return attempt, nil
@@ -173,16 +119,6 @@ func normalizePaymentAttemptProvider(provider string) string {
 		return "mock_ecpay"
 	}
 	return provider
-}
-
-func paymentAttemptProviderMatches(requestedProvider, existingProvider string) bool {
-	if requestedProvider == "" || requestedProvider == "mock_ecpay" {
-		return existingProvider == "mock_ecpay" ||
-			existingProvider == "mock_ecpay_primary" ||
-			existingProvider == "mock_ecpay_backup"
-	}
-
-	return existingProvider == requestedProvider
 }
 
 func generateMerchantTradeNo(orderID int64, now time.Time) string {

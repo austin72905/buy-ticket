@@ -76,35 +76,6 @@ FROM payment_attempts
 WHERE merchant_trade_no = $1
 LIMIT 1;
 
--- name: GetPaymentAttemptByIdempotencyKey :one
-SELECT
-    id,
-    order_id,
-    payment_id,
-    idempotency_key,
-    provider,
-    merchant_trade_no,
-    provider_trade_no,
-    method,
-    amount,
-    status,
-    request_payload,
-    response_payload,
-    callback_payload,
-    failure_reason,
-    expires_at,
-    succeeded_at,
-    failed_at,
-    reconcile_attempts,
-    next_reconcile_at,
-    last_reconcile_error,
-    created_at,
-    updated_at
-FROM payment_attempts
-WHERE order_id = $1
-  AND idempotency_key = $2
-LIMIT 1;
-
 -- name: ListPaymentAttemptsByOrderID :many
 SELECT
     id,
