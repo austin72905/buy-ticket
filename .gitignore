@@ -17,6 +17,7 @@ cover.out
 .env
 .env.*
 !.env.example
+!/.env.local
 
 # Logs
 *.log

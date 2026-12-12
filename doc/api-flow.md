@@ -150,7 +150,7 @@ sequenceDiagram
 
 - 任務名稱：`queue-promote-ready`
 - Cron：`*/1 * * * * *`
-- `QUEUE_RELEASE_LIMIT`：透過環境變數或本機 `.env` 載入 typed config
+- `QUEUE_RELEASE_LIMIT`：透過環境變數或本機 `.env.local` 載入 typed config
 
 ---
 

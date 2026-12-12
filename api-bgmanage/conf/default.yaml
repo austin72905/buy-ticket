@@ -1,0 +1,19 @@
+app:
+  env: local
+  admin_server_addr: ":8082"
+  pprof_enabled: false
+
+session:
+  ttl_hours: 168
+
+postgres:
+  dsn: "postgres://postgres:postgres@localhost:5432/buy_ticket?sslmode=disable"
+  pool_max_idle_conns: 5
+  pool_max_open_conns: 20
+  conn_max_idle_time: 30m
+  conn_max_lifetime: 2h
+
+redis:
+  addr: ""
+  db: 0
+  password: ""

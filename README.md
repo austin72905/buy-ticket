@@ -2,7 +2,35 @@
 
 高併發搶票系統範例。核心重點是排隊閘門、Redis 庫存、PostgreSQL 交易一致性、付款 callback、idempotency、scheduler 補償與後台管理。
 
-目前採用 **layered monolith**（分層式單體），不是強行拆微服務。API 與 scheduler 使用同一個 binary / image，透過 `APP_ROLE` 分成不同 runtime role，方便本機開發與 K3s 部署。系統以 transactional outbox、scheduler compensation，以及 Redis 與 PostgreSQL 的一致性邊界處理高併發流程。目前的 package 主要依 controller、service、repository 與 domain 等技術分層組織，未來可再依 booking、payment、admin 等業務邊界漸進演進為 modular monolith。
+售票 API、後台 API 和背景排程可以各自建置與部署，三者共用同一個 Go module、資料庫 schema 和售票交易邏輯。根目錄也提供可透過 `APP_ROLE` 選擇啟動模式的整合入口。
+
+服務專屬的業務模型放在各自的 `domain/`。活動、庫存、訂單、付款和 outbox 等跨服務共用模型放在 `internal/domain/`。
+前台會員與後台管理的 service 實作放在各自的 `service/`。售票交易與排程操作共用 `internal/booking/`，前後台共用的登入 session 放在 `internal/session/`。
+會員與 API 冪等鍵的資料存取在售票服務的 `repository/`，管理員、主辦方與稽核紀錄的資料存取在後台服務的 `repository/`。活動、訂單、付款等跨服務的資料存取共用 `internal/repository/`。
+
+## 獨立服務
+
+從 repo 根目錄執行下列指令。可以在不同終端機各啟動一個服務。
+
+| 服務 | 指令 | 服務範圍 |
+| --- | --- | --- |
+| `api-booking` | `go run ./api-booking` | 前台會員、活動、排隊、保留、訂單和付款，預設 `:8080` |
+| `api-bgmanage` | `go run ./api-bgmanage` | `/admin/*`，預設 `:8082` |
+| `svc-bg-schedule` | `go run ./svc-bg-schedule` | 放行、逾期清理、庫存與付款對帳、outbox 發送 |
+
+每個服務用自己的 `Dockerfile`。從根目錄執行以下指令，讓 Docker 可以讀到共用程式碼。
+
+```powershell
+docker build -f api-booking/Dockerfile -t api-booking:local .
+docker build -f api-bgmanage/Dockerfile -t api-bgmanage:local .
+docker build -f svc-bg-schedule/Dockerfile -t svc-bg-schedule:local .
+```
+
+容器請注入 `APP_POSTGRES_DSN` 和 `APP_REDIS_ADDR`，讓三個服務連到同一套 PostgreSQL 與 Redis。部署前執行一次共用的 migration。獨立後台 API 可用 `APP_ADMIN_SERVER_ADDR` 覆蓋監聽位址。
+
+分開執行 API 時，部署入口可把 `/api/admin/*` 轉給 `api-bgmanage`，其他 `/api/*` 轉給 `api-booking`，並移除 `/api` 前綴。Vite 本機開發可在執行 `npm run dev` 的 PowerShell 設定 `$env:VITE_ADMIN_API_PROXY_TARGET = "http://localhost:8082"`。金流 callback 仍由 `api-booking` 接收。
+
+獨立排程服務部署一個副本。使用它時，整合入口請以 `APP_ROLE=api` 執行，或直接啟動兩個獨立 API，避免重複啟動排程。
 
 ## Architecture
 
@@ -53,7 +81,7 @@ flowchart LR
 | `APP_ROLE=api` | 只啟動 HTTP API，不跑 background jobs |
 | `APP_ROLE=scheduler` | 只跑 background jobs，不啟動 HTTP server |
 
-Kubernetes 建議使用同一個 image、兩個 Deployment：
+使用整合 image 的 Kubernetes 部署可透過兩個 Deployment 分工：
 
 ```text
 buy-ticket-api        APP_ROLE=api
@@ -62,7 +90,7 @@ buy-ticket-scheduler  APP_ROLE=scheduler
 
 這樣 API replicas 擴充時，不會同時啟動多份 scheduler。
 
-Queue、stock 與 session 在 local、dev 與 prod 都固定使用 Redis。Local / dev 的 `REDIS_ADDR` 預設為 `localhost:6379`；prod 必須明確提供 `REDIS_ADDR`，否則應用會在啟動驗證時失敗。Memory store 只保留為單元測試替身，不用於應用 runtime。
+Queue、stock 與 session 在 local、dev 與 prod 都使用 Redis。本機的 `.env.local` 提供 `APP_REDIS_ADDR=localhost:6379`。部署環境由程序環境變數提供 Redis 位址。Memory store 只供單元測試注入。
 
 ## Core Features
 

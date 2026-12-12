@@ -2,40 +2,35 @@
 
 ## 設計方向
 
-目前應用程式改為使用 `config.go` 的 typed config 載入設定，不再依賴 embedded `app.properties` 與 `runtime.Property.Validate()`。
+各服務的 `main.go` 直接呼叫自己的 `conf.ConfigBuilder()`，讀取該服務內嵌的 `conf/default.yaml` 和環境變數。Viper 的覆蓋規則由 `internal/conf` 提供。根目錄的整合入口使用 `internal/conf/default.yaml`。
 
-啟動時會執行：
+設定優先順序（由高到低）：
 
-1. 讀取 `.env`：只在 `APP_ENV` 未設定、`local`、`dev` 時讀取。
-2. 讀取環境變數：環境變數優先於 `.env`。
-3. 套用程式內預設值。
-4. 執行必要設定驗證。
+1. 程序的環境變數，例如 `APP_REDIS_ADDR`。
+2. 目前工作目錄的 `.env.local`。如果已有 `.env`，優先讀取 `.env`。只在 `APP_ENV` 未設定、`local` 或 `dev` 時讀取這些檔案。
+3. 各執行入口內嵌的 `default.yaml`。
 
-Production / Kubernetes 建議直接用 Deployment env、ConfigMap、Secret 注入，不需要 `.env`。
+現有 Helm 部署的 `REDIS_ADDR` 等名稱仍可使用。同一來源同時提供新舊名稱時，`APP_` 開頭的名稱優先。Stage 和 production 可透過 Deployment env、ConfigMap 與 Secret 注入設定。
 
 ## 本機啟動
 
-第一次本機啟動可以先建立 `.env`：
-
-```powershell
-Copy-Item .env.example .env
-```
-
-然後啟動：
+從專案根目錄啟動時，會自動讀取 `.env.local`。個人的覆蓋設定可放在 Git 忽略的 `.env`。
 
 ```powershell
 make run-dev
 ```
 
-`make run-dev` 會設定 `APP_ENV=dev`，現在 `dev` 也會讀取 `.env`。如果沒有 `.env`，程式會使用 dev 預設值：
+`make run-dev` 會設定 `APP_ENV=dev`。專案提供的 `.env.local` 包含以下本機設定：
 
-- `REDIS_ADDR=localhost:6379`
-- `ORDER_PAYMENT_TTL_MINUTES=3`
+- `APP_REDIS_ADDR=localhost:6379`
+- `APP_ORDER_PAYMENT_TTL_MINUTES=3`
 - mock payment 簽章設定使用測試值
 
-Queue、stock 與 session 在 local、dev 與 prod runtime 都固定使用 Redis。Local / dev 預設連線 `localhost:6379`；prod 必須透過環境變數提供 `REDIS_ADDR`。Memory store 僅保留給單元測試直接注入。
+Queue、stock 與 session 都使用 Redis。本機的 `localhost:6379` 由 `.env.local` 提供。沒有本機環境檔時，需要透過程序環境變數設定 `APP_REDIS_ADDR`。Memory store 僅保留給單元測試直接注入。
 
 ## Runtime Role
+
+獨立入口 `api-booking`、`api-bgmanage` 和 `svc-bg-schedule` 各自啟動對應的功能。下列 `APP_ROLE` 模式供根目錄的整合入口使用。
 
 `APP_ROLE` 控制同一個 binary 的啟動模式：
 
@@ -45,7 +40,7 @@ Queue、stock 與 session 在 local、dev 與 prod runtime 都固定使用 Redis
 | `api` | 只啟動 HTTP API |
 | `scheduler` | 只啟動背景排程，不 listen HTTP port |
 
-Kubernetes 建議同一個 image 部署兩個 Deployment：
+既有 Kubernetes 部署使用同一個整合 image，透過兩個 Deployment 分工：
 
 - API Deployment：`APP_ROLE=api`
 - Scheduler Deployment：`APP_ROLE=scheduler`
@@ -61,29 +56,26 @@ Scheduler job 目前有本地 no-overlap guard：
 
 | 變數 | 說明 |
 | --- | --- |
-| `SERVER_ADDR` | HTTP listen address，例如 `:8080` |
-| `PPROF_ENABLED` | 是否開啟 `/debug/pprof` |
-| `QUEUE_RELEASE_LIMIT` | 每次 scheduler 放行到 ready 的人數上限 |
-| `QUEUE_JOIN_MAX_IN_FLIGHT` | 單一 API process 內 `/queue/join` 最大同時處理數 |
-| `ORDER_PAYMENT_TTL_MINUTES` | 訂單待付款時間 |
-| `SESSION_TTL_HOURS` | 前台 / 後台 session TTL |
-| `POSTGRES_DSN` | PostgreSQL 連線字串 |
-| `REDIS_ADDR` | Redis address；prod 必填，local / dev 預設為 `localhost:6379` |
-| `PAYMENT_MOCK_BASE_URL` | mock payment primary provider URL |
-| `PAYMENT_MOCK_BACKUP_BASE_URL` | mock payment backup provider URL |
-| `PAYMENT_MOCK_CALLBACK_URL` | mock payment callback 回打 buy-ticket 的 URL |
-| `PAYMENT_BREAKER_*` | payment provider circuit breaker 設定 |
-| `PAYMENT_RECONCILE_*` | payment attempt 補償查詢排程設定；`PAYMENT_RECONCILE_WORKERS` 預設為 5 |
-| `OUTBOX_PUBLISH_*` | outbox 發送排程設定 |
+| `APP_SERVER_ADDR` | HTTP listen address，例如 `:8080` |
+| `APP_ADMIN_SERVER_ADDR` | 獨立後台 API 的監聽位址，預設 `:8082` |
+| `APP_PPROF_ENABLED` | 是否開啟 `/debug/pprof` |
+| `APP_QUEUE_RELEASE_LIMIT` | 每次 scheduler 放行到 ready 的人數上限 |
+| `APP_QUEUE_JOIN_MAX_IN_FLIGHT` | 單一 API process 內 `/queue/join` 最大同時處理數 |
+| `APP_ORDER_PAYMENT_TTL_MINUTES` | 訂單待付款時間 |
+| `APP_SESSION_TTL_HOURS` | 前台 / 後台 session TTL |
+| `APP_POSTGRES_DSN` | PostgreSQL 連線字串 |
+| `APP_REDIS_ADDR` | Redis 位址，必填。本機 `.env.local` 設為 `localhost:6379` |
+| `APP_PAYMENT_MOCK_BASE_URL` | mock payment primary provider URL |
+| `APP_PAYMENT_MOCK_BACKUP_BASE_URL` | mock payment backup provider URL |
+| `APP_PAYMENT_MOCK_CALLBACK_URL` | mock payment callback 回打 buy-ticket 的 URL |
+| `APP_PAYMENT_BREAKER_*` | payment provider circuit breaker 設定 |
+| `APP_PAYMENT_RECONCILE_*` | payment attempt 補償查詢排程設定；`APP_PAYMENT_RECONCILE_WORKERS` 預設為 5 |
+| `APP_OUTBOX_PUBLISH_*` | outbox 發送排程設定 |
 
-完整範例請看 `.env.example`。
+完整範例請看 `.env.local`。
 
 ## 驗證規則
 
-typed config 只驗證必要條件：
+根目錄的整合入口會驗證 `APP_ROLE`。所有入口都會驗證自身的設定型別和資料庫位址。
 
-- `SERVER_ADDR` 不可空
-- `POSTGRES_DSN` 不可空
-- `REDIS_ADDR` 不可空
-
-這樣避免舊版 properties validator 因為不同 `APP_ROLE` 沒用到某些設定而啟動失敗。
+售票 API 驗證 `APP_SERVER_ADDR`，後台 API 驗證 `APP_ADMIN_SERVER_ADDR`。排程只需要資料庫連線設定。
