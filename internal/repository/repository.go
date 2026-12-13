@@ -62,7 +62,7 @@ type OrderRepository interface {
 
 type OrderStateRepository interface {
 	FindByIDForUpdate(ctx context.Context, orderID int64) (*domain.Order, error)
-	UpdateStatus(ctx context.Context, order *domain.Order, expectedStatus domain.OrderStatus) error
+	UpdateStatus(ctx context.Context, orderID int64, expectedStatus, status domain.OrderStatus, paidAt *time.Time, updatedAt time.Time) error
 }
 
 type PaymentRepository interface {

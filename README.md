@@ -157,7 +157,7 @@ POST /payments/start
 - Payment attempt log。
 - Payment-only idempotency。
 - Provider callback idempotency。
-- Circuit breaker。
+- 金流請求使用 HTTP 逾時控制，連續失敗時不自動切換供應商。
 - 多 provider router，但不自動重送同一筆 attempt 到另一家。
 - Payment reconciliation：callback 遺失時，scheduler 主動查 provider payment status。
 

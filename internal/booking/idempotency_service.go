@@ -26,7 +26,7 @@ type BeginIdempotencyInput struct {
 	LockTTL     time.Duration
 }
 
-func (s *BookingService) BeginPaymentIdempotency(ctx context.Context, input BeginIdempotencyInput) (*domain.IdempotencyKey, bool, error) {
+func (s *PaymentService) BeginPaymentIdempotency(ctx context.Context, input BeginIdempotencyInput) (*domain.IdempotencyKey, bool, error) {
 	if input.Key == "" {
 		return nil, false, nil
 	}
@@ -92,7 +92,7 @@ func evaluatePaymentIdempotency(existing *domain.IdempotencyKey, requestHash str
 	return nil, false, ErrIdempotencyInProgress
 }
 
-func (s *BookingService) CompletePaymentIdempotency(ctx context.Context, userID int64, key, endpoint string, responseStatus int, responseBody []byte, now time.Time) error {
+func (s *PaymentService) CompletePaymentIdempotency(ctx context.Context, userID int64, key, endpoint string, responseStatus int, responseBody []byte, now time.Time) error {
 	if key == "" {
 		return nil
 	}

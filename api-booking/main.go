@@ -30,13 +30,14 @@ func main() {
 
 	pool := bootstrap.Postgres(runtime, cfg.Postgres)
 	tickets := bootstrap.Booking(runtime, cfg.BookingConfig, pool)
+	payments := bootstrap.Payment(cfg.Payment, pool)
 	sessions := bootstrap.Sessions(runtime, cfg.Redis)
 	router := runtime.Web.Router()
 	if err := httpapi.RegisterCommonRoutes(router, cfg.HTTP.PprofEnabled, httpapi.BookingSwagger); err != nil {
 		logger.Error("register routes failed", "error", err)
 		os.Exit(1)
 	}
-	controller.Register(router, cfg.HTTP, pool, tickets, sessions)
+	controller.Register(router, cfg.HTTP, pool, tickets, payments, sessions)
 
 	runtime.Web.Listen(cfg.HTTP.Addr)
 	logger.Info("server configured", "addr", cfg.HTTP.Addr)

@@ -33,7 +33,7 @@ func TestUserSessionReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	Register(router, conf.HTTP{}, nil, newTestBookingServiceForController(testBookingControllerDeps{}), sessions)
+	Register(router, conf.HTTP{}, nil, newTestBookingServiceForController(testBookingControllerDeps{}), newTestPaymentServiceForController(testPaymentControllerDeps{}), sessions)
 
 	users := repository.NewMemoryUserRepository([]*domain.User{{ID: 7, Name: "會員"}})
 	authRouter := gin.New()

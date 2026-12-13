@@ -25,10 +25,10 @@ data:
   PAYMENT_MOCK_BACKUP_BASE_URL: {{ .Values.payment.mock.backupBaseURL | quote }}
   PAYMENT_MOCK_CALLBACK_URL: {{ .Values.payment.mock.callbackURL | quote }}
   PAYMENT_MOCK_TIMEOUT_SECONDS: {{ .Values.payment.mock.timeoutSeconds | quote }}
-  PAYMENT_BREAKER_ENABLED: {{ .Values.payment.breaker.enabled | quote }}
-  PAYMENT_BREAKER_CONSECUTIVE_FAILURES: {{ .Values.payment.breaker.consecutiveFailures | quote }}
-  PAYMENT_BREAKER_OPEN_TIMEOUT_SECONDS: {{ .Values.payment.breaker.openTimeoutSeconds | quote }}
-  PAYMENT_BREAKER_HALF_OPEN_MAX_REQUESTS: {{ .Values.payment.breaker.halfOpenMaxRequests | quote }}
+  {{/* PAYMENT_BREAKER_ENABLED: .Values.payment.breaker.enabled | quote */}}
+  {{/* PAYMENT_BREAKER_CONSECUTIVE_FAILURES: .Values.payment.breaker.consecutiveFailures | quote */}}
+  {{/* PAYMENT_BREAKER_OPEN_TIMEOUT_SECONDS: .Values.payment.breaker.openTimeoutSeconds | quote */}}
+  {{/* PAYMENT_BREAKER_HALF_OPEN_MAX_REQUESTS: .Values.payment.breaker.halfOpenMaxRequests | quote */}}
   PAYMENT_RECONCILE_ENABLED: {{ .Values.payment.reconcile.enabled | quote }}
   PAYMENT_RECONCILE_BATCH_SIZE: {{ .Values.payment.reconcile.batchSize | quote }}
   PAYMENT_RECONCILE_WORKERS: {{ .Values.payment.reconcile.workers | quote }}

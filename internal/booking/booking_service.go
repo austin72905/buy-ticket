@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	bookingrepo "buy-ticket/api-booking/repository"
-	db "buy-ticket/db/sqlc"
 	"buy-ticket/internal/apperror"
 	"buy-ticket/internal/domain"
 	"buy-ticket/internal/eventcache"
@@ -17,44 +15,33 @@ import (
 )
 
 var (
-	ErrEventNotOnSale                = apperror.New("EVENT_NOT_ON_SALE", "event is not on sale")
-	ErrSectionNotReservable          = apperror.New("SECTION_NOT_RESERVABLE", "section cannot reserve requested quantity")
-	ErrReservationNotActive          = apperror.New("RESERVATION_NOT_ACTIVE", "reservation is not active")
-	ErrActiveReservationExists       = apperror.New("ACTIVE_RESERVATION_EXISTS", "active reservation already exists")
-	ErrReservationAlreadyUsed        = apperror.New("RESERVATION_ALREADY_USED", "reservation already confirmed or closed")
-	ErrReservationCannotClose        = apperror.New("RESERVATION_CANNOT_CLOSE", "reservation cannot be expired or cancelled")
-	ErrOrderCannotBePaid             = apperror.New("ORDER_CANNOT_BE_PAID", "order cannot be paid")
-	ErrOrderCannotExpire             = apperror.New("ORDER_CANNOT_EXPIRE", "order cannot be expired")
-	ErrPaymentAmountMismatch         = apperror.New("PAYMENT_AMOUNT_MISMATCH", "payment amount mismatch")
-	ErrQueueTokenNotFound            = apperror.New("QUEUE_TOKEN_NOT_FOUND", "queue token not found")
-	ErrUserAlreadyJoinedQueue        = apperror.New("USER_ALREADY_JOINED_QUEUE", "user already joined queue")
-	ErrPurchaseTokenRequired         = apperror.New("PURCHASE_TOKEN_REQUIRED", "purchase token is required")
-	ErrPurchaseTokenNotFound         = apperror.New("PURCHASE_TOKEN_NOT_FOUND", "purchase token not found")
-	ErrPurchaseTokenExpired          = apperror.New("PURCHASE_TOKEN_EXPIRED", "purchase token expired")
-	ErrPurchaseTokenUsed             = apperror.New("PURCHASE_TOKEN_USED", "purchase token already used")
-	ErrPurchaseTokenMismatch         = apperror.New("PURCHASE_TOKEN_MISMATCH", "purchase token does not match user or event")
-	ErrOutboxRepositoryNotConfigured = errors.New("outbox repository is not configured")
+	ErrEventNotOnSale          = apperror.New("EVENT_NOT_ON_SALE", "event is not on sale")
+	ErrSectionNotReservable    = apperror.New("SECTION_NOT_RESERVABLE", "section cannot reserve requested quantity")
+	ErrReservationNotActive    = apperror.New("RESERVATION_NOT_ACTIVE", "reservation is not active")
+	ErrActiveReservationExists = apperror.New("ACTIVE_RESERVATION_EXISTS", "active reservation already exists")
+	ErrReservationAlreadyUsed  = apperror.New("RESERVATION_ALREADY_USED", "reservation already confirmed or closed")
+	ErrReservationCannotClose  = apperror.New("RESERVATION_CANNOT_CLOSE", "reservation cannot be expired or cancelled")
+	ErrOrderCannotExpire       = apperror.New("ORDER_CANNOT_EXPIRE", "order cannot be expired")
+	ErrQueueTokenNotFound      = apperror.New("QUEUE_TOKEN_NOT_FOUND", "queue token not found")
+	ErrUserAlreadyJoinedQueue  = apperror.New("USER_ALREADY_JOINED_QUEUE", "user already joined queue")
+	ErrPurchaseTokenRequired   = apperror.New("PURCHASE_TOKEN_REQUIRED", "purchase token is required")
+	ErrPurchaseTokenNotFound   = apperror.New("PURCHASE_TOKEN_NOT_FOUND", "purchase token not found")
+	ErrPurchaseTokenExpired    = apperror.New("PURCHASE_TOKEN_EXPIRED", "purchase token expired")
+	ErrPurchaseTokenUsed       = apperror.New("PURCHASE_TOKEN_USED", "purchase token already used")
+	ErrPurchaseTokenMismatch   = apperror.New("PURCHASE_TOKEN_MISMATCH", "purchase token does not match user or event")
 )
 
 type BookingService struct {
-	DB                     *pgxpool.Pool
-	EventRepo              repository.EventRepository
-	EventCache             *eventcache.Cache
-	EventStatusAdvancer    repository.EventStatusAdvancer
-	SectionRepo            repository.SectionRepository
-	ReservationRepo        repository.ReservationRepository
-	OrderRepo              repository.OrderRepository
-	PaymentRepo            repository.PaymentRepository
-	PaymentAttemptRepo     repository.PaymentAttemptRepository
-	OutboxRepo             repository.OutboxEventRepository
-	IdempotencyRepo        bookingrepo.IdempotencyRepository
-	MockPaymentClient      MockPaymentClient
-	MockPaymentRouter      *MockPaymentProviderRouter
-	MockPaymentCallbackURL string
-	QueueStore             QueueStore
-	StockStore             StockStore
-	MockPaymentSignature   MockPaymentSignatureConfig
-	OrderPaymentTTL        time.Duration
+	DB                  *pgxpool.Pool
+	EventRepo           repository.EventRepository
+	EventCache          *eventcache.Cache
+	EventStatusAdvancer repository.EventStatusAdvancer
+	SectionRepo         repository.SectionRepository
+	ReservationRepo     repository.ReservationRepository
+	OrderRepo           repository.OrderRepository
+	QueueStore          QueueStore
+	StockStore          StockStore
+	OrderPaymentTTL     time.Duration
 }
 
 type ReserveTicketInput struct {
@@ -70,14 +57,6 @@ type CreateOrderInput struct {
 	ReservationID int64
 	OrderNo       string
 	PurchaseToken string
-}
-
-type PayOrderInput struct {
-	OrderID   int64
-	PaymentNo string
-	Method    string
-	Amount    int64
-	PaidAt    time.Time
 }
 
 type ExpireOrderInput struct {
@@ -157,10 +136,6 @@ func NewBookingService(
 	sectionRepo repository.SectionRepository,
 	reservationRepo repository.ReservationRepository,
 	orderRepo repository.OrderRepository,
-	paymentRepo repository.PaymentRepository,
-	paymentAttemptRepo repository.PaymentAttemptRepository,
-	outboxRepo repository.OutboxEventRepository,
-	idempotencyRepo bookingrepo.IdempotencyRepository,
 ) *BookingService {
 	if eventRepo == nil {
 		panic("event repository is required")
@@ -174,30 +149,14 @@ func NewBookingService(
 	if orderRepo == nil {
 		panic("order repository is required")
 	}
-	if paymentRepo == nil {
-		panic("payment repository is required")
-	}
-	if paymentAttemptRepo == nil {
-		panic("payment attempt repository is required")
-	}
-	if outboxRepo == nil {
-		panic("outbox repository is required")
-	}
-	if idempotencyRepo == nil {
-		panic("idempotency repository is required")
-	}
 
 	bookingService := &BookingService{
-		EventRepo:          eventRepo,
-		SectionRepo:        sectionRepo,
-		ReservationRepo:    reservationRepo,
-		OrderRepo:          orderRepo,
-		PaymentRepo:        paymentRepo,
-		PaymentAttemptRepo: paymentAttemptRepo,
-		OutboxRepo:         outboxRepo,
-		IdempotencyRepo:    idempotencyRepo,
-		QueueStore:         NewMemoryQueueStore(1),
-		OrderPaymentTTL:    10 * time.Minute,
+		EventRepo:       eventRepo,
+		SectionRepo:     sectionRepo,
+		ReservationRepo: reservationRepo,
+		OrderRepo:       orderRepo,
+		QueueStore:      NewMemoryQueueStore(1),
+		OrderPaymentTTL: 10 * time.Minute,
 	}
 
 	if advancer, ok := eventRepo.(repository.EventStatusAdvancer); ok {
@@ -379,125 +338,6 @@ func (s *BookingService) orderPaymentTTL() time.Duration {
 	return s.OrderPaymentTTL
 }
 
-// 把一筆待付款訂單標記為已付款 (最後更新的那個動作)
-func (s *BookingService) PayOrder(ctx context.Context, input PayOrderInput) (*domain.Payment, error) {
-	var payment *domain.Payment
-
-	err := s.withTx(ctx, func(repos bookingRepos) error {
-		createdPayment, err := s.payOrderWithRepos(ctx, repos, input)
-		if err != nil {
-			return err
-		}
-
-		payment = createdPayment
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return payment, nil
-}
-
-func (s *BookingService) payOrderWithRepos(ctx context.Context, repos bookingRepos, input PayOrderInput) (*domain.Payment, error) {
-	if repos.outbox == nil {
-		return nil, ErrOutboxRepositoryNotConfigured
-	}
-
-	order, err := findOrderForUpdate(ctx, repos.order, input.OrderID)
-	if err != nil {
-		return nil, err
-	}
-
-	paidAt := input.PaidAt
-	if paidAt.IsZero() {
-		paidAt = time.Now()
-	}
-
-	paymentNo := input.PaymentNo
-	if paymentNo == "" {
-		paymentNo = generatePaymentNo(paidAt)
-	}
-
-	amount := input.Amount
-	if amount == 0 {
-		amount = order.TotalAmount
-	}
-
-	if !order.CanPay(paidAt) {
-		return nil, ErrOrderCannotBePaid
-	}
-
-	if amount != order.TotalAmount {
-		return nil, ErrPaymentAmountMismatch
-	}
-
-	reservation, err := findReservationForUpdate(ctx, repos.reservation, order.ReservationID)
-	if err != nil {
-		return nil, err
-	}
-
-	if !reservation.Confirm(paidAt) {
-		return nil, ErrReservationAlreadyUsed
-	}
-
-	section, err := repos.section.FindByEventAndID(ctx, reservation.EventID, reservation.SectionID)
-	if err != nil {
-		return nil, err
-	}
-
-	if !order.MarkPaid(paidAt) {
-		return nil, ErrOrderCannotBePaid
-	}
-
-	payment := &domain.Payment{
-		OrderID:   order.ID,
-		PaymentNo: paymentNo,
-		Method:    input.Method,
-		Amount:    amount,
-		Status:    domain.PaymentStatusPending,
-		CreatedAt: paidAt,
-		UpdatedAt: paidAt,
-	}
-
-	if !payment.MarkPaid(paidAt) {
-		return nil, ErrOrderCannotBePaid
-	}
-
-	if _, err := repos.section.ConfirmSale(ctx, section.EventID, section.ID, reservation.Quantity, paidAt); err != nil {
-		if errors.Is(err, repository.ErrSectionNotFound) {
-			return nil, ErrSectionNotReservable
-		}
-		return nil, err
-	}
-
-	if err := updateReservationStatus(ctx, repos.reservation, reservation, domain.ReservationStatusHolding); err != nil {
-		return nil, err
-	}
-
-	if err := updateOrderStatus(ctx, repos.order, order, domain.OrderStatusPendingPayment); err != nil {
-		return nil, err
-	}
-
-	if err := repos.payment.CreateFromOrder(ctx, payment, order); err != nil {
-		return nil, err
-	}
-
-	event, err := newPaymentSucceededOutboxEvent(order, reservation, payment, paidAt)
-	if err != nil {
-		return nil, err
-	}
-	if err := repos.outbox.Create(ctx, event); err != nil {
-		return nil, err
-	}
-
-	return payment, nil
-}
-
-func generatePaymentNo(paidAt time.Time) string {
-	return fmt.Sprintf("PAY-%s", paidAt.UTC().Format("20060102150405-000000000"))
-}
-
 func (s *BookingService) ExpireOrder(ctx context.Context, input ExpireOrderInput) (*domain.Order, error) {
 	var order *domain.Order
 	var releasedSection *domain.Section
@@ -505,11 +345,12 @@ func (s *BookingService) ExpireOrder(ctx context.Context, input ExpireOrderInput
 	stockReleased := false
 
 	err := s.withTx(ctx, func(repos bookingRepos) error {
-		var err error
-		order, err = findOrderForUpdate(ctx, repos.order, input.OrderID)
+		currentOrder, err := findOrderForUpdate(ctx, repos.order, input.OrderID)
 		if err != nil {
 			return err
 		}
+		expiredOrder := *currentOrder
+		order = &expiredOrder
 
 		if !order.Expire(input.ExpiredAt) {
 			return ErrOrderCannotExpire
@@ -549,7 +390,7 @@ func (s *BookingService) ExpireOrder(ctx context.Context, input ExpireOrderInput
 			return err
 		}
 
-		return updateOrderStatus(ctx, repos.order, order, domain.OrderStatusPendingPayment)
+		return updateOrderStatus(ctx, repos.order, order.ID, domain.OrderStatusPendingPayment, order.Status, nil, order.UpdatedAt)
 	})
 	if err != nil {
 		if stockReleased && releasedSection != nil {
@@ -687,7 +528,11 @@ func (s *BookingService) CancelReservation(ctx context.Context, input CancelRese
 			return err
 		}
 
-		if !reservation.Cancel(input.CancelledAt) {
+		hasOrder, err := repos.order.HasOrderForReservation(ctx, reservation.ID)
+		if err != nil {
+			return err
+		}
+		if hasOrder || !reservation.Cancel(input.CancelledAt) {
 			return ErrReservationCannotClose
 		}
 
@@ -774,14 +619,6 @@ func (s *BookingService) ListOrdersByUserID(ctx context.Context, userID int64) (
 	return s.OrderRepo.ListByUserID(ctx, userID)
 }
 
-func (s *BookingService) GetPaymentByPaymentNo(ctx context.Context, paymentNo string) (*domain.Payment, error) {
-	return s.PaymentRepo.FindByPaymentNo(ctx, paymentNo)
-}
-
-func (s *BookingService) ListPaymentsByUserID(ctx context.Context, userID int64) ([]domain.Payment, error) {
-	return s.PaymentRepo.ListByUserID(ctx, userID)
-}
-
 func (s *BookingService) AdvanceEventStatuses(ctx context.Context, now time.Time) (int64, error) {
 	if s.EventStatusAdvancer == nil {
 		return 0, nil
@@ -848,81 +685,4 @@ func (s *BookingService) CleanupExpiredQueues(ctx context.Context, now time.Time
 
 func (s *BookingService) SaveQueueStatus(snapshot QueueStatusSnapshot) {
 	_ = s.QueueStore.SaveSnapshot(context.Background(), snapshot)
-}
-
-type bookingRepos struct {
-	event          repository.EventRepository
-	section        repository.SectionRepository
-	reservation    repository.ReservationRepository
-	order          repository.OrderRepository
-	payment        repository.PaymentRepository
-	paymentAttempt repository.PaymentAttemptRepository
-	outbox         repository.OutboxEventRepository
-}
-
-func findOrderForUpdate(ctx context.Context, repo repository.OrderRepository, orderID int64) (*domain.Order, error) {
-	if stateRepo, ok := repo.(repository.OrderStateRepository); ok {
-		return stateRepo.FindByIDForUpdate(ctx, orderID)
-	}
-	return repo.FindByID(ctx, orderID)
-}
-
-func updateOrderStatus(ctx context.Context, repo repository.OrderRepository, order *domain.Order, expectedStatus domain.OrderStatus) error {
-	if stateRepo, ok := repo.(repository.OrderStateRepository); ok {
-		return stateRepo.UpdateStatus(ctx, order, expectedStatus)
-	}
-	return repo.Save(ctx, order)
-}
-
-func findReservationForUpdate(ctx context.Context, repo repository.ReservationRepository, reservationID int64) (*domain.Reservation, error) {
-	if stateRepo, ok := repo.(repository.ReservationStateRepository); ok {
-		return stateRepo.FindByIDForUpdate(ctx, reservationID)
-	}
-	return repo.FindByID(ctx, reservationID)
-}
-
-func updateReservationStatus(ctx context.Context, repo repository.ReservationRepository, reservation *domain.Reservation, expectedStatus domain.ReservationStatus) error {
-	if stateRepo, ok := repo.(repository.ReservationStateRepository); ok {
-		return stateRepo.UpdateStatus(ctx, reservation, expectedStatus)
-	}
-	return repo.Save(ctx, reservation)
-}
-
-func (s *BookingService) withTx(ctx context.Context, fn func(repos bookingRepos) error) error {
-	if s.DB == nil {
-		return fn(bookingRepos{
-			event:          s.EventRepo,
-			section:        s.SectionRepo,
-			reservation:    s.ReservationRepo,
-			order:          s.OrderRepo,
-			payment:        s.PaymentRepo,
-			paymentAttempt: s.PaymentAttemptRepo,
-			outbox:         s.OutboxRepo,
-		})
-	}
-
-	tx, err := s.DB.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = tx.Rollback(ctx)
-	}()
-
-	queries := db.New(tx)
-	repos := bookingRepos{
-		event:          repository.NewPostgresEventRepository(queries),
-		section:        repository.NewPostgresSectionRepository(queries),
-		reservation:    repository.NewPostgresReservationRepository(queries),
-		order:          repository.NewPostgresOrderRepository(queries),
-		payment:        repository.NewPostgresPaymentRepository(queries),
-		paymentAttempt: repository.NewPostgresPaymentAttemptRepository(queries),
-		outbox:         repository.NewPostgresOutboxEventRepository(queries),
-	}
-
-	if err := fn(repos); err != nil {
-		return err
-	}
-
-	return tx.Commit(ctx)
 }

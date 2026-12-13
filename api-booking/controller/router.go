@@ -11,13 +11,14 @@ import (
 )
 
 // Register 註冊前台會員、排隊、保留、訂單及付款路由。
-func Register(router gin.IRouter, cfg conf.HTTP, pool *pgxpool.Pool, booking *bookingcore.BookingService, sessions session.SessionStore) {
+func Register(router gin.IRouter, cfg conf.HTTP, pool *pgxpool.Pool, booking *bookingcore.BookingService, payments *bookingcore.PaymentService, sessions session.SessionStore) {
 	auth := NewAuthController(service.Auth(pool), sessions, cfg.SessionTTL)
 	tickets := NewBookingController(booking)
 	tickets.QueueJoinMaxInFlight = cfg.Admission.MaxInFlight
 	tickets.QueueJoinRetryAfter = cfg.Admission.RetryAfter
 	registerAuthRoutes(router, auth)
 	registerBookingRoutes(router, tickets, sessions)
+	registerPaymentRoutes(router, NewPaymentController(payments), sessions)
 }
 
 func registerAuthRoutes(router gin.IRouter, c *AuthController) {
@@ -39,14 +40,11 @@ func registerBookingRoutes(router gin.IRouter, c *BookingController, sessions se
 	router.GET("/reservations/:reservationId", c.GetReservation)
 	router.GET("/orders/:orderId", c.GetOrder)
 	router.GET("/orders/order-no/:orderNo", c.GetOrderByOrderNo)
-	router.GET("/payments/:paymentNo", c.GetPaymentByPaymentNo)
-	router.POST("/payments/provider/ecpay/callback", c.HandleECPayCallback)
 
 	// 以下路由都要求會員登入
 	authenticated := router.Group("/", RequireAuth(sessions))
 	authenticated.GET("/me/reservations", c.ListUserReservations)
 	authenticated.GET("/me/orders", c.ListUserOrders)
-	authenticated.GET("/me/payments", c.ListUserPayments)
 	queueJoinHandlers := []gin.HandlerFunc{c.JoinQueue}
 	if c.QueueJoinMaxInFlight > 0 {
 		queueJoinHandlers = append([]gin.HandlerFunc{
@@ -56,8 +54,16 @@ func registerBookingRoutes(router gin.IRouter, c *BookingController, sessions se
 	authenticated.POST("/queue/join", queueJoinHandlers...)
 	authenticated.POST("/reservations", c.ReserveTicket)
 	authenticated.POST("/orders", c.CreateOrder)
-	authenticated.POST("/payments", c.PayOrder)
-	authenticated.POST("/payments/start", c.StartPayment)
 	authenticated.POST("/reservations/expire", c.ExpireReservation)
 	authenticated.POST("/reservations/cancel", c.CancelReservation)
+}
+
+func registerPaymentRoutes(router gin.IRouter, c *PaymentController, sessions session.SessionStore) {
+	router.GET("/payments/:paymentNo", c.GetPaymentByPaymentNo)
+	router.POST("/payments/provider/ecpay/callback", c.HandleECPayCallback)
+
+	authenticated := router.Group("/", RequireAuth(sessions))
+	authenticated.GET("/me/payments", c.ListUserPayments)
+	authenticated.POST("/payments", c.PayOrder)
+	authenticated.POST("/payments/start", c.StartPayment)
 }

@@ -11,7 +11,7 @@ import (
 
 var errFakePaymentAttemptNotFound = errors.New("payment attempt not found")
 
-func TestBookingServiceCreatePaymentAttempt(t *testing.T) {
+func TestPaymentServiceCreatePaymentAttempt(t *testing.T) {
 	t.Run("creates processing attempt from pending order", func(t *testing.T) {
 		orderRepo := &fakeOrderRepository{
 			orders: map[int64]*domain.Order{
@@ -23,7 +23,7 @@ func TestBookingServiceCreatePaymentAttempt(t *testing.T) {
 			},
 		}
 		attemptRepo := &fakePaymentAttemptRepository{}
-		svc := &BookingService{
+		svc := &PaymentService{
 			OrderRepo:          orderRepo,
 			PaymentAttemptRepo: attemptRepo,
 		}
@@ -53,7 +53,7 @@ func TestBookingServiceCreatePaymentAttempt(t *testing.T) {
 	})
 
 	t.Run("rejects non pending order", func(t *testing.T) {
-		svc := &BookingService{
+		svc := &PaymentService{
 			OrderRepo: &fakeOrderRepository{
 				orders: map[int64]*domain.Order{
 					10: {
@@ -76,9 +76,9 @@ func TestBookingServiceCreatePaymentAttempt(t *testing.T) {
 	})
 }
 
-func TestBookingServiceStartMockPaymentAttempt(t *testing.T) {
+func TestPaymentServiceStartMockPaymentAttempt(t *testing.T) {
 	t.Run("successful mock provider call keeps attempt processing and stores response", func(t *testing.T) {
-		svc := &BookingService{
+		svc := &PaymentService{
 			OrderRepo: &fakeOrderRepository{
 				orders: map[int64]*domain.Order{
 					10: {
@@ -111,7 +111,7 @@ func TestBookingServiceStartMockPaymentAttempt(t *testing.T) {
 	})
 
 	t.Run("mock provider error marks attempt timeout", func(t *testing.T) {
-		svc := &BookingService{
+		svc := &PaymentService{
 			OrderRepo: &fakeOrderRepository{
 				orders: map[int64]*domain.Order{
 					10: {
@@ -139,121 +139,124 @@ func TestBookingServiceStartMockPaymentAttempt(t *testing.T) {
 		}
 	})
 
-	t.Run("circuit breaker open marks attempt timeout", func(t *testing.T) {
-		mockClient := NewCircuitBreakerMockPaymentClient(&fakeMockPaymentClient{err: errors.New("connection refused")}, PaymentCircuitBreakerConfig{
-			Enabled:             true,
-			ConsecutiveFailures: 1,
-			OpenTimeout:         time.Minute,
-			HalfOpenMaxRequests: 1,
-		})
-		svc := &BookingService{
-			OrderRepo: &fakeOrderRepository{
-				orders: map[int64]*domain.Order{
-					10: {
-						ID:          10,
-						Status:      domain.OrderStatusPendingPayment,
-						TotalAmount: 2800,
+	/*
+		以下測試待重新啟用斷路器時恢復。
+		t.Run("circuit breaker open marks attempt timeout", func(t *testing.T) {
+			mockClient := NewCircuitBreakerMockPaymentClient(&fakeMockPaymentClient{err: errors.New("connection refused")}, PaymentCircuitBreakerConfig{
+				Enabled:             true,
+				ConsecutiveFailures: 1,
+				OpenTimeout:         time.Minute,
+				HalfOpenMaxRequests: 1,
+			})
+			svc := &PaymentService{
+				OrderRepo: &fakeOrderRepository{
+					orders: map[int64]*domain.Order{
+						10: {
+							ID:          10,
+							Status:      domain.OrderStatusPendingPayment,
+							TotalAmount: 2800,
+						},
 					},
 				},
-			},
-			PaymentAttemptRepo:     &fakePaymentAttemptRepository{},
-			MockPaymentClient:      mockClient,
-			MockPaymentCallbackURL: "http://localhost:8080/payments/provider/ecpay/callback",
-		}
+				PaymentAttemptRepo:     &fakePaymentAttemptRepository{},
+				MockPaymentClient:      mockClient,
+				MockPaymentCallbackURL: "http://localhost:8080/payments/provider/ecpay/callback",
+			}
 
-		_, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
-			OrderID:        10,
-			IdempotencyKey: "pay-open-key-001",
-			Provider:       "mock_ecpay",
-			Method:         "credit_card",
-		})
-		if err != nil {
-			t.Fatalf("first provider failure should be stored as timeout: %v", err)
-		}
+			_, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
+				OrderID:        10,
+				IdempotencyKey: "pay-open-key-001",
+				Provider:       "mock_ecpay",
+				Method:         "credit_card",
+			})
+			if err != nil {
+				t.Fatalf("first provider failure should be stored as timeout: %v", err)
+			}
 
-		attempt, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
-			OrderID:        10,
-			IdempotencyKey: "pay-open-key-002",
-			Provider:       "mock_ecpay",
-			Method:         "credit_card",
+			attempt, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
+				OrderID:        10,
+				IdempotencyKey: "pay-open-key-002",
+				Provider:       "mock_ecpay",
+				Method:         "credit_card",
+			})
+			if err != nil {
+				t.Fatalf("open circuit should be stored as timeout: %v", err)
+			}
+			if attempt.Status != domain.PaymentAttemptStatusTimeout {
+				t.Fatalf("expected timeout status, got %d", attempt.Status)
+			}
+			if attempt.FailureReason == nil || *attempt.FailureReason != ErrPaymentProviderCircuitOpen.Error() {
+				t.Fatalf("expected circuit open failure reason, got %v", attempt.FailureReason)
+			}
 		})
-		if err != nil {
-			t.Fatalf("open circuit should be stored as timeout: %v", err)
-		}
-		if attempt.Status != domain.PaymentAttemptStatusTimeout {
-			t.Fatalf("expected timeout status, got %d", attempt.Status)
-		}
-		if attempt.FailureReason == nil || *attempt.FailureReason != ErrPaymentProviderCircuitOpen.Error() {
-			t.Fatalf("expected circuit open failure reason, got %v", attempt.FailureReason)
-		}
-	})
 
-	t.Run("new attempt uses backup provider when primary circuit is open", func(t *testing.T) {
-		primaryClient := NewCircuitBreakerMockPaymentClient(&fakeMockPaymentClient{err: errors.New("connection refused")}, PaymentCircuitBreakerConfig{
-			Enabled:             true,
-			ConsecutiveFailures: 1,
-			OpenTimeout:         time.Minute,
-			HalfOpenMaxRequests: 1,
-		})
-		backupClient := NewCircuitBreakerMockPaymentClient(&fakeMockPaymentClient{response: []byte(`{"status":"processing","provider":"backup"}`)}, PaymentCircuitBreakerConfig{
-			Enabled:             true,
-			ConsecutiveFailures: 1,
-			OpenTimeout:         time.Minute,
-			HalfOpenMaxRequests: 1,
-		})
-		svc := &BookingService{
-			OrderRepo: &fakeOrderRepository{
-				orders: map[int64]*domain.Order{
-					10: {
-						ID:          10,
-						Status:      domain.OrderStatusPendingPayment,
-						TotalAmount: 2800,
+		t.Run("new attempt uses backup provider when primary circuit is open", func(t *testing.T) {
+			primaryClient := NewCircuitBreakerMockPaymentClient(&fakeMockPaymentClient{err: errors.New("connection refused")}, PaymentCircuitBreakerConfig{
+				Enabled:             true,
+				ConsecutiveFailures: 1,
+				OpenTimeout:         time.Minute,
+				HalfOpenMaxRequests: 1,
+			})
+			backupClient := NewCircuitBreakerMockPaymentClient(&fakeMockPaymentClient{response: []byte(`{"status":"processing","provider":"backup"}`)}, PaymentCircuitBreakerConfig{
+				Enabled:             true,
+				ConsecutiveFailures: 1,
+				OpenTimeout:         time.Minute,
+				HalfOpenMaxRequests: 1,
+			})
+			svc := &PaymentService{
+				OrderRepo: &fakeOrderRepository{
+					orders: map[int64]*domain.Order{
+						10: {
+							ID:          10,
+							Status:      domain.OrderStatusPendingPayment,
+							TotalAmount: 2800,
+						},
 					},
 				},
-			},
-			PaymentAttemptRepo: &fakePaymentAttemptRepository{},
-			MockPaymentRouter: NewMockPaymentProviderRouter([]MockPaymentProvider{
-				{Name: "mock_ecpay_primary", Client: primaryClient},
-				{Name: "mock_ecpay_backup", Client: backupClient},
-			}),
-			MockPaymentCallbackURL: "http://localhost:8080/payments/provider/ecpay/callback",
-		}
+				PaymentAttemptRepo: &fakePaymentAttemptRepository{},
+				MockPaymentRouter: NewMockPaymentProviderRouter([]MockPaymentProvider{
+					{Name: "mock_ecpay_primary", Client: primaryClient},
+					{Name: "mock_ecpay_backup", Client: backupClient},
+				}),
+				MockPaymentCallbackURL: "http://localhost:8080/payments/provider/ecpay/callback",
+			}
 
-		firstAttempt, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
-			OrderID:        10,
-			IdempotencyKey: "pay-router-key-001",
-			Provider:       "mock_ecpay",
-			Method:         "credit_card",
-		})
-		if err != nil {
-			t.Fatalf("first provider failure should be stored as timeout: %v", err)
-		}
-		if firstAttempt.Provider != "mock_ecpay_primary" {
-			t.Fatalf("expected primary provider, got %s", firstAttempt.Provider)
-		}
-		if firstAttempt.Status != domain.PaymentAttemptStatusTimeout {
-			t.Fatalf("expected timeout status, got %d", firstAttempt.Status)
-		}
+			firstAttempt, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
+				OrderID:        10,
+				IdempotencyKey: "pay-router-key-001",
+				Provider:       "mock_ecpay",
+				Method:         "credit_card",
+			})
+			if err != nil {
+				t.Fatalf("first provider failure should be stored as timeout: %v", err)
+			}
+			if firstAttempt.Provider != "mock_ecpay_primary" {
+				t.Fatalf("expected primary provider, got %s", firstAttempt.Provider)
+			}
+			if firstAttempt.Status != domain.PaymentAttemptStatusTimeout {
+				t.Fatalf("expected timeout status, got %d", firstAttempt.Status)
+			}
 
-		secondAttempt, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
-			OrderID:        10,
-			IdempotencyKey: "pay-router-key-002",
-			Provider:       "mock_ecpay",
-			Method:         "credit_card",
+			secondAttempt, err := svc.StartMockPaymentAttempt(context.Background(), CreatePaymentAttemptInput{
+				OrderID:        10,
+				IdempotencyKey: "pay-router-key-002",
+				Provider:       "mock_ecpay",
+				Method:         "credit_card",
+			})
+			if err != nil {
+				t.Fatalf("backup provider attempt should not fail: %v", err)
+			}
+			if secondAttempt.Provider != "mock_ecpay_backup" {
+				t.Fatalf("expected backup provider, got %s", secondAttempt.Provider)
+			}
+			if secondAttempt.Status != domain.PaymentAttemptStatusProcessing {
+				t.Fatalf("expected processing status, got %d", secondAttempt.Status)
+			}
+			if string(secondAttempt.ResponsePayload) != `{"status":"processing","provider":"backup"}` {
+				t.Fatalf("unexpected response payload: %s", string(secondAttempt.ResponsePayload))
+			}
 		})
-		if err != nil {
-			t.Fatalf("backup provider attempt should not fail: %v", err)
-		}
-		if secondAttempt.Provider != "mock_ecpay_backup" {
-			t.Fatalf("expected backup provider, got %s", secondAttempt.Provider)
-		}
-		if secondAttempt.Status != domain.PaymentAttemptStatusProcessing {
-			t.Fatalf("expected processing status, got %d", secondAttempt.Status)
-		}
-		if string(secondAttempt.ResponsePayload) != `{"status":"processing","provider":"backup"}` {
-			t.Fatalf("unexpected response payload: %s", string(secondAttempt.ResponsePayload))
-		}
-	})
+	*/
 }
 
 type fakePaymentAttemptRepository struct {

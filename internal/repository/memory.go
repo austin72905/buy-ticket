@@ -720,11 +720,11 @@ func (r *MemoryOrderRepository) Save(ctx context.Context, order *domain.Order) e
 	return nil
 }
 
-func (r *MemoryOrderRepository) UpdateStatus(ctx context.Context, order *domain.Order, expectedStatus domain.OrderStatus) error {
+func (r *MemoryOrderRepository) UpdateStatus(ctx context.Context, orderID int64, expectedStatus, status domain.OrderStatus, _ *time.Time, updatedAt time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	current, ok := r.orders[order.ID]
+	current, ok := r.orders[orderID]
 	if !ok {
 		return ErrOrderNotFound
 	}
@@ -732,8 +732,8 @@ func (r *MemoryOrderRepository) UpdateStatus(ctx context.Context, order *domain.
 		return ErrResourceStateConflict
 	}
 
-	cloned := *order
-	r.orders[order.ID] = &cloned
+	current.Status = status
+	current.UpdatedAt = updatedAt
 	return nil
 }
 

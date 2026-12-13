@@ -35,7 +35,7 @@ type HandleECPayCallbackInput struct {
 	ReturnStatus         string
 }
 
-func (s *BookingService) HandleECPayCallback(ctx context.Context, input HandleECPayCallbackInput) error {
+func (s *PaymentService) HandleECPayCallback(ctx context.Context, input HandleECPayCallbackInput) error {
 	if input.MerchantTradeNo == "" || input.RtnCode == "" {
 		return ErrInvalidPaymentCallback
 	}
@@ -80,7 +80,7 @@ func (s *BookingService) HandleECPayCallback(ctx context.Context, input HandleEC
 	return s.completeSuccessfulPaymentAttempt(ctx, attempt, input.TradeNo, amount, paidAt, normalizeECPayPaymentMethod(input.PaymentType), callbackPayload)
 }
 
-func (s *BookingService) completeSuccessfulPaymentAttempt(ctx context.Context, attempt *domain.PaymentAttempt, providerTradeNo string, amount int64, paidAt time.Time, method string, payload []byte) error {
+func (s *PaymentService) completeSuccessfulPaymentAttempt(ctx context.Context, attempt *domain.PaymentAttempt, providerTradeNo string, amount int64, paidAt time.Time, method string, payload []byte) error {
 	if providerTradeNo == "" || amount <= 0 {
 		return ErrInvalidPaymentCallback
 	}
@@ -92,10 +92,12 @@ func (s *BookingService) completeSuccessfulPaymentAttempt(ctx context.Context, a
 	}
 
 	return s.withTx(ctx, func(repos bookingRepos) error {
+		// 每次交易從原始狀態開始，避免沿用回滾交易在記憶體中的變更。
+		currentAttempt := *attempt
 		if existingPayment, err := repos.payment.FindByPaymentNo(ctx, providerTradeNo); err == nil && existingPayment != nil {
-			if attempt.Status != domain.PaymentAttemptStatusSucceeded {
-				if attempt.MarkSucceeded(existingPayment.ID, providerTradeNo, payload, paidAt) {
-					return repos.paymentAttempt.Save(ctx, attempt)
+			if currentAttempt.Status != domain.PaymentAttemptStatusSucceeded {
+				if currentAttempt.MarkSucceeded(existingPayment.ID, providerTradeNo, payload, paidAt) {
+					return repos.paymentAttempt.Save(ctx, &currentAttempt)
 				}
 			}
 			return nil
@@ -103,7 +105,7 @@ func (s *BookingService) completeSuccessfulPaymentAttempt(ctx context.Context, a
 			return err
 		}
 
-		payment, err := s.payOrderWithRepos(ctx, repos, PayOrderInput{
+		payment, err := s.finalizePayment(ctx, repos, PayOrderInput{
 			OrderID:   attempt.OrderID,
 			PaymentNo: providerTradeNo,
 			Method:    method,
@@ -114,14 +116,14 @@ func (s *BookingService) completeSuccessfulPaymentAttempt(ctx context.Context, a
 			return err
 		}
 
-		if attempt.MarkSucceeded(payment.ID, providerTradeNo, payload, paidAt) {
-			return repos.paymentAttempt.Save(ctx, attempt)
+		if currentAttempt.MarkSucceeded(payment.ID, providerTradeNo, payload, paidAt) {
+			return repos.paymentAttempt.Save(ctx, &currentAttempt)
 		}
 		return nil
 	})
 }
 
-func (s *BookingService) findPaymentAttemptForCallback(ctx context.Context, merchantTradeNo string) (*domain.PaymentAttempt, error) {
+func (s *PaymentService) findPaymentAttemptForCallback(ctx context.Context, merchantTradeNo string) (*domain.PaymentAttempt, error) {
 	attempt, err := s.PaymentAttemptRepo.FindByMerchantTradeNo(ctx, merchantTradeNo)
 	if err == nil {
 		return attempt, nil

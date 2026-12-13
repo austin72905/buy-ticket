@@ -644,12 +644,12 @@ func (r *PostgresOrderRepository) Save(ctx context.Context, order *domain.Order)
 	})
 }
 
-func (r *PostgresOrderRepository) UpdateStatus(ctx context.Context, order *domain.Order, expectedStatus domain.OrderStatus) error {
+func (r *PostgresOrderRepository) UpdateStatus(ctx context.Context, orderID int64, expectedStatus, status domain.OrderStatus, paidAt *time.Time, updatedAt time.Time) error {
 	rowsAffected, err := r.queries.UpdateOrderStatusIfCurrent(ctx, db.UpdateOrderStatusIfCurrentParams{
-		ID:             order.ID,
-		Status:         int16(order.Status),
-		PaidAt:         NullableTimestamp(orderPaidAt(order)),
-		UpdatedAt:      Timestamp(order.UpdatedAt),
+		ID:             orderID,
+		Status:         int16(status),
+		PaidAt:         NullableTimestamp(paidAt),
+		UpdatedAt:      Timestamp(updatedAt),
 		ExpectedStatus: int16(expectedStatus),
 	})
 	if err != nil {

@@ -36,13 +36,13 @@ func TestStartPaymentIdempotency(t *testing.T) {
 		12: {ID: 12, UserID: 2, Status: domain.OrderStatusPendingPayment, TotalAmount: 700},
 	}}
 	attempts := &fakePaymentAttemptRepositoryForController{}
-	svc := newTestBookingServiceForController(testBookingControllerDeps{OrderRepo: orders, PaymentAttemptRepo: attempts})
+	svc := newTestPaymentServiceForController(testPaymentControllerDeps{OrderRepo: orders, PaymentAttemptRepo: attempts})
 	provider := &paymentProviderSpy{}
 	svc.MockPaymentClient = provider
 	svc.MockPaymentCallbackURL = "https://example.test/callback"
 	sessions := session.NewMemorySessionStore()
 	router := gin.New()
-	registerBookingRoutes(router, NewBookingController(svc), sessions)
+	registerPaymentRoutes(router, NewPaymentController(svc), sessions)
 	send := func(userID int64, body string, want int) string {
 		t.Helper()
 		token, err := sessions.Create(context.Background(), session.SessionKindUser, userID, time.Hour)

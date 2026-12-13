@@ -53,38 +53,43 @@ func Booking(runtime *infraapp.Runtime, cfg conf.BookingConfig, pool *pgxpool.Po
 		repository.NewPostgresSectionRepository(queries),
 		repository.NewPostgresReservationRepository(queries),
 		repository.NewPostgresOrderRepository(queries),
+	)
+	booking.DB = pool
+	booking.EventCache = EventCache(runtime, cfg.Redis)
+	booking.OrderPaymentTTL = time.Duration(PositiveInt(cfg.Order.PaymentTTLMinutes, 10)) * time.Minute
+	booking.QueueStore = bookingcore.NewRedisQueueStore(redis(runtime, "queue", cfg.Redis).Client(), PositiveInt(cfg.Queue.ReleaseLimit, 1))
+	booking.StockStore = bookingcore.NewRedisStockStore(redis(runtime, "stock", cfg.Redis).Client())
+	return booking
+}
+
+// Payment 建立前台付款與背景對帳共用的金流服務。
+func Payment(cfg conf.PaymentConfig, pool *pgxpool.Pool) *bookingcore.PaymentService {
+	queries := db.New(pool)
+	payments := bookingcore.NewPaymentService(
+		repository.NewPostgresSectionRepository(queries),
+		repository.NewPostgresReservationRepository(queries),
+		repository.NewPostgresOrderRepository(queries),
 		repository.NewPostgresPaymentRepository(queries),
 		repository.NewPostgresPaymentAttemptRepository(queries),
 		repository.NewPostgresOutboxEventRepository(queries),
 		bookingrepo.NewPostgresIdempotencyRepository(queries),
 	)
-	booking.DB = pool
-	booking.EventCache = EventCache(runtime, cfg.Redis)
-	booking.OrderPaymentTTL = time.Duration(PositiveInt(cfg.Order.PaymentTTLMinutes, 10)) * time.Minute
-	booking.MockPaymentCallbackURL = cfg.Payment.Mock.CallbackURL
-	booking.QueueStore = bookingcore.NewRedisQueueStore(redis(runtime, "queue", cfg.Redis).Client(), PositiveInt(cfg.Queue.ReleaseLimit, 1))
-	booking.StockStore = bookingcore.NewRedisStockStore(redis(runtime, "stock", cfg.Redis).Client())
-	booking.MockPaymentSignature = bookingcore.MockPaymentSignatureConfig{
-		MerchantID: cfg.Payment.Mock.MerchantID,
-		HashKey:    cfg.Payment.Mock.HashKey,
-		HashIV:     cfg.Payment.Mock.HashIV,
+	payments.DB = pool
+	payments.MockPaymentCallbackURL = cfg.Mock.CallbackURL
+	payments.MockPaymentSignature = bookingcore.MockPaymentSignatureConfig{
+		MerchantID: cfg.Mock.MerchantID,
+		HashKey:    cfg.Mock.HashKey,
+		HashIV:     cfg.Mock.HashIV,
 	}
-	if router := mockPaymentRouter(cfg.Payment); router != nil {
-		booking.MockPaymentRouter = router
-		booking.MockPaymentClient = router.PrimaryClient()
+	if router := mockPaymentRouter(cfg); router != nil {
+		payments.MockPaymentRouter = router
+		payments.MockPaymentClient = router.PrimaryClient()
 	}
-	return booking
+	return payments
 }
 
 func mockPaymentRouter(cfg conf.PaymentConfig) *bookingcore.MockPaymentProviderRouter {
 	timeout := Seconds(cfg.Mock.TimeoutSeconds, 3)
-	breaker := cfg.Breaker
-	settings := bookingcore.PaymentCircuitBreakerConfig{
-		Enabled:             breaker.Enabled,
-		ConsecutiveFailures: positiveUint32(breaker.ConsecutiveFailures, 5),
-		OpenTimeout:         Seconds(breaker.OpenTimeoutSeconds, 30),
-		HalfOpenMaxRequests: positiveUint32(breaker.HalfOpenMaxRequests, 1),
-	}
 	providers := make([]bookingcore.MockPaymentProvider, 0, 2)
 	for _, endpoint := range []struct{ name, url string }{
 		{"mock_ecpay_primary", cfg.Mock.BaseURL},
@@ -92,9 +97,8 @@ func mockPaymentRouter(cfg conf.PaymentConfig) *bookingcore.MockPaymentProviderR
 	} {
 		if endpoint.url != "" {
 			providers = append(providers, bookingcore.MockPaymentProvider{
-				Name: endpoint.name,
-				Client: bookingcore.NewCircuitBreakerMockPaymentClient(
-					bookingcore.NewHTTPMockPaymentClient(endpoint.url, timeout), settings),
+				Name:   endpoint.name,
+				Client: bookingcore.NewHTTPMockPaymentClient(endpoint.url, timeout),
 			})
 		}
 	}
@@ -117,9 +121,22 @@ func PositiveInt(value, fallback int) int {
 	return value
 }
 
+/*
+停用斷路器後，保留原本的組裝方式。
+breaker := cfg.Breaker
+settings := bookingcore.PaymentCircuitBreakerConfig{
+	Enabled:             breaker.Enabled,
+	ConsecutiveFailures: positiveUint32(breaker.ConsecutiveFailures, 5),
+	OpenTimeout:         Seconds(breaker.OpenTimeoutSeconds, 30),
+	HalfOpenMaxRequests: positiveUint32(breaker.HalfOpenMaxRequests, 1),
+}
+client := bookingcore.NewCircuitBreakerMockPaymentClient(
+	bookingcore.NewHTTPMockPaymentClient(endpoint.url, timeout), settings)
+
 func positiveUint32(value, fallback uint32) uint32 {
 	if value == 0 {
 		return fallback
 	}
 	return value
 }
+*/

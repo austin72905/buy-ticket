@@ -30,7 +30,8 @@ func main() {
 	runtime.Lifecycle.Startup.Serve = nil
 	pool := bootstrap.Postgres(runtime, cfg.Postgres)
 	tickets := bootstrap.Booking(runtime, cfg.BookingConfig, pool)
-	jobs := service.NewOperations(tickets)
+	payments := bootstrap.Payment(cfg.Payment, pool)
+	jobs := service.NewOperations(tickets, payments)
 	if err := controller.Configure(runtime, cfg.Jobs, jobs); err != nil {
 		logger.Error("configure scheduler failed", "error", err)
 		os.Exit(1)

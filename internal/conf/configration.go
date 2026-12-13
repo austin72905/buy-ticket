@@ -69,9 +69,9 @@ type RedisConfig struct {
 }
 
 type PaymentConfig struct {
-	Mock      PaymentMockConfig           `mapstructure:"mock"`
-	Breaker   servicePaymentBreakerConfig `mapstructure:"breaker"`
-	Reconcile PaymentReconcileConfig      `mapstructure:"reconcile"`
+	Mock PaymentMockConfig `mapstructure:"mock"`
+	// Breaker   servicePaymentBreakerConfig `mapstructure:"breaker"`
+	Reconcile PaymentReconcileConfig `mapstructure:"reconcile"`
 }
 
 type PaymentMockConfig struct {
@@ -84,12 +84,14 @@ type PaymentMockConfig struct {
 	TimeoutSeconds int    `mapstructure:"timeout_seconds"`
 }
 
+/*
 type servicePaymentBreakerConfig struct {
 	Enabled             bool   `mapstructure:"enabled"`
 	ConsecutiveFailures uint32 `mapstructure:"consecutive_failures"`
 	OpenTimeoutSeconds  int    `mapstructure:"open_timeout_seconds"`
 	HalfOpenMaxRequests uint32 `mapstructure:"half_open_max_requests"`
 }
+*/
 
 type PaymentReconcileConfig struct {
 	Enabled           bool `mapstructure:"enabled"`

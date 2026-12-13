@@ -67,7 +67,7 @@ func newPaymentSucceededOutboxEvent(order *domain.Order, reservation *domain.Res
 	}, nil
 }
 
-func (s *BookingService) PublishOutboxEvents(ctx context.Context, input PublishOutboxEventsInput) (int, error) {
+func (s *PaymentService) PublishOutboxEvents(ctx context.Context, input PublishOutboxEventsInput) (int, error) {
 	if s.OutboxRepo == nil {
 		return 0, nil
 	}

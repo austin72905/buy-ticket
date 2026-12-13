@@ -1,5 +1,11 @@
 # Payment Design
 
+## 程式分工
+
+- 前台的 `api-booking/controller/router.go` 集中註冊付款路由，交給 `PaymentController` 處理 HTTP 請求。
+- `internal/booking/payment_service.go` 定義 `PaymentService`。前台與排程各自透過 `bootstrap.Payment` 建立實例，分別負責付款、回呼與背景對帳。
+- `BookingService` 負責排隊、保留票券、建單及逾時回補。兩個服務共用 `internal/booking/transaction.go`，付款成功時在同一筆交易內更新訂單、保留紀錄、庫存、付款與待發事件。
+
 ## 目標
 
 Payment 模組的目標是讓付款流程具備可靠性，而不是讓前端直接決定訂單是否付款成功。
@@ -59,7 +65,7 @@ Payment 模組的目標是讓付款流程具備可靠性，而不是讓前端直
 | `PROCESSING` | 已建立 attempt，等待 provider callback 或 reconciliation |
 | `SUCCEEDED` | provider 確認付款成功 |
 | `FAILED` | provider 明確回失敗 |
-| `TIMEOUT` | 呼叫 provider timeout 或 circuit breaker open |
+| `TIMEOUT` | 金流呼叫逾時或失敗，付款結果仍待確認 |
 
 `TIMEOUT` 不代表一定付款失敗，只代表 buy-ticket 當下沒有拿到明確成功結果。
 
@@ -170,7 +176,7 @@ PostgreSQL 回傳 SQLSTATE `23505` 時，repository 會轉換為 unique constrai
 升級時先停止舊版付款寫入，再套用 `000011_payment_start_idempotency` 並部署新版。
 舊付款紀錄會依遷移當下的交易狀態重建回應。同一會員跨訂單重用過的舊鍵會固定回傳 HTTP 409，請先核對原交易結果。
 
-## Provider Router 與 Circuit Breaker
+## 支付供應商選擇
 
 目前支援 primary / backup mock payment provider。
 
@@ -179,16 +185,13 @@ PostgreSQL 回傳 SQLSTATE `23505` 時，repository 會轉換為 unique constrai
 ```env
 PAYMENT_MOCK_BASE_URL=http://localhost:8081
 PAYMENT_MOCK_BACKUP_BASE_URL=
-PAYMENT_BREAKER_ENABLED=true
-PAYMENT_BREAKER_CONSECUTIVE_FAILURES=5
-PAYMENT_BREAKER_OPEN_TIMEOUT_SECONDS=30
-PAYMENT_BREAKER_HALF_OPEN_MAX_REQUESTS=1
+APP_PAYMENT_MOCK_TIMEOUT_SECONDS=3
 ```
 
 行為：
 
-- primary 可用時，新的 attempt 走 primary。
-- primary breaker open 時，新的 attempt 可以走 backup。
+- 未指定供應商時，預設使用第一個已設定的供應商。
+- 付款與對帳直接使用 HTTP Client。斷路器已停用，連續失敗時不自動切換供應商。
 - 舊的 timeout attempt 不會直接拿去 backup provider 重送。
 
 這樣避免同一筆付款在不同 provider 被重複扣款。
@@ -337,7 +340,6 @@ OUTBOX_PUBLISH_RETRY_AFTER_SECONDS=30
 
 - mock payment provider 不是真實金流。
 - outbox publisher 目前以 log 模擬，不是真的送 MQ / Email。
-- circuit breaker 狀態是 process-local，多 Pod 不共享。
 - payment reconciliation 依賴 provider query API。
 - outbox publish 與 payment reconciliation 尚未使用 claim／row locking；目前應維持單一 scheduler replica。
 
@@ -346,5 +348,4 @@ OUTBOX_PUBLISH_RETRY_AFTER_SECONDS=30
 - 接真實 MQ。
 - 補 Email notification service。
 - payment provider 增加正式查詢 API 與簽章驗證。
-- circuit breaker metrics / dashboard。
 - 多 scheduler worker 前，替 outbox publish 與 payment reconciliation 加入 claim／locking，並讓訊息 consumer 依 `event_id` 做冪等處理。

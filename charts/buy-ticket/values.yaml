@@ -102,11 +102,11 @@ payment:
     backupBaseURL: ""
     callbackURL: "http://buy-ticket.local/payments/provider/ecpay/callback"
     timeoutSeconds: 3
-  breaker:
-    enabled: true
-    consecutiveFailures: 5
-    openTimeoutSeconds: 30
-    halfOpenMaxRequests: 1
+  # breaker:
+  #   enabled: true
+  #   consecutiveFailures: 5
+  #   openTimeoutSeconds: 30
+  #   halfOpenMaxRequests: 1
   reconcile:
     enabled: true
     batchSize: 100

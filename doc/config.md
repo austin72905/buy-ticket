@@ -68,7 +68,6 @@ Scheduler job 目前有本地 no-overlap guard：
 | `APP_PAYMENT_MOCK_BASE_URL` | mock payment primary provider URL |
 | `APP_PAYMENT_MOCK_BACKUP_BASE_URL` | mock payment backup provider URL |
 | `APP_PAYMENT_MOCK_CALLBACK_URL` | mock payment callback 回打 buy-ticket 的 URL |
-| `APP_PAYMENT_BREAKER_*` | payment provider circuit breaker 設定 |
 | `APP_PAYMENT_RECONCILE_*` | payment attempt 補償查詢排程設定；`APP_PAYMENT_RECONCILE_WORKERS` 預設為 5 |
 | `APP_OUTBOX_PUBLISH_*` | outbox 發送排程設定 |
 

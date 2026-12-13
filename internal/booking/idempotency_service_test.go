@@ -11,10 +11,10 @@ import (
 	"buy-ticket/internal/repository"
 )
 
-func TestBookingServicePaymentIdempotency(t *testing.T) {
+func TestPaymentServiceIdempotency(t *testing.T) {
 	t.Run("new key creates processing record", func(t *testing.T) {
 		repo := newFakeIdempotencyRepository()
-		svc := newTestBookingService(testBookingDeps{
+		svc := newTestPaymentService(testPaymentDeps{
 			IdempotencyRepo: repo,
 		})
 
@@ -38,7 +38,7 @@ func TestBookingServicePaymentIdempotency(t *testing.T) {
 
 	t.Run("completed key replays stored response", func(t *testing.T) {
 		repo := newFakeIdempotencyRepository()
-		svc := newTestBookingService(testBookingDeps{
+		svc := newTestPaymentService(testPaymentDeps{
 			IdempotencyRepo: repo,
 		})
 		now := time.Date(2026, 6, 14, 20, 0, 0, 0, time.UTC)
@@ -77,7 +77,7 @@ func TestBookingServicePaymentIdempotency(t *testing.T) {
 
 	t.Run("same key with different request hash is conflict", func(t *testing.T) {
 		repo := newFakeIdempotencyRepository()
-		svc := newTestBookingService(testBookingDeps{
+		svc := newTestPaymentService(testPaymentDeps{
 			IdempotencyRepo: repo,
 		})
 
@@ -104,7 +104,7 @@ func TestBookingServicePaymentIdempotency(t *testing.T) {
 
 	t.Run("same key can be reused by a different user", func(t *testing.T) {
 		repo := newFakeIdempotencyRepository()
-		svc := newTestBookingService(testBookingDeps{IdempotencyRepo: repo})
+		svc := newTestPaymentService(testPaymentDeps{IdempotencyRepo: repo})
 
 		for _, userID := range []int64{3, 4} {
 			_, replay, err := svc.BeginPaymentIdempotency(context.Background(), BeginIdempotencyInput{
@@ -133,7 +133,7 @@ func TestBookingServicePaymentIdempotency(t *testing.T) {
 			RequestHash: "race-hash",
 			Status:      domain.IdempotencyStatusProcessing,
 		}
-		svc := newTestBookingService(testBookingDeps{IdempotencyRepo: repo})
+		svc := newTestPaymentService(testPaymentDeps{IdempotencyRepo: repo})
 
 		_, replay, err := svc.BeginPaymentIdempotency(context.Background(), BeginIdempotencyInput{
 			Key:         "race-key",

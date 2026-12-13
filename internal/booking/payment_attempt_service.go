@@ -22,7 +22,7 @@ type CreatePaymentAttemptInput struct {
 	RequestPayload []byte
 }
 
-func (s *BookingService) CreatePaymentAttempt(ctx context.Context, input CreatePaymentAttemptInput) (*domain.PaymentAttempt, error) {
+func (s *PaymentService) CreatePaymentAttempt(ctx context.Context, input CreatePaymentAttemptInput) (*domain.PaymentAttempt, error) {
 	provider := normalizePaymentAttemptProvider(input.Provider)
 	order, err := s.OrderRepo.FindByID(ctx, input.OrderID)
 	if err != nil {
@@ -54,35 +54,25 @@ func (s *BookingService) CreatePaymentAttempt(ctx context.Context, input CreateP
 }
 
 // 開始一次支付流程
-func (s *BookingService) StartMockPaymentAttempt(ctx context.Context, input CreatePaymentAttemptInput) (*domain.PaymentAttempt, error) {
+func (s *PaymentService) StartMockPaymentAttempt(ctx context.Context, input CreatePaymentAttemptInput) (*domain.PaymentAttempt, error) {
 	provider := normalizePaymentAttemptProvider(input.Provider)
 	paymentClient := s.MockPaymentClient
-	var providerSelectErr error
 	if s.MockPaymentRouter != nil {
 		preferredProvider := ""
 		if provider != "mock_ecpay" {
 			preferredProvider = provider
 		}
-		selectedProvider, selectErr := s.MockPaymentRouter.Select(ctx, preferredProvider)
-		if selectErr == nil {
-			input.Provider = selectedProvider.Name
-			paymentClient = selectedProvider.Client
+		selectedProvider, err := s.MockPaymentRouter.Select(ctx, preferredProvider)
+		if err != nil {
+			return nil, err
 		}
-		if selectErr != nil && !errors.Is(selectErr, ErrPaymentProviderCircuitOpen) {
-			return nil, selectErr
-		}
-		providerSelectErr = selectErr
+		input.Provider = selectedProvider.Name
+		paymentClient = selectedProvider.Client
 	}
 
 	attempt, err := s.CreatePaymentAttempt(ctx, input)
 	if err != nil {
 		return nil, err
-	}
-	if errors.Is(providerSelectErr, ErrPaymentProviderCircuitOpen) {
-		if !attempt.MarkTimeout(ErrPaymentProviderCircuitOpen.Error(), nil, time.Now()) {
-			return attempt, nil
-		}
-		return attempt, s.PaymentAttemptRepo.Save(ctx, attempt)
 	}
 
 	if paymentClient == nil || s.MockPaymentCallbackURL == "" {
@@ -110,7 +100,7 @@ func (s *BookingService) StartMockPaymentAttempt(ctx context.Context, input Crea
 	return attempt, s.PaymentAttemptRepo.Save(ctx, attempt)
 }
 
-func (s *BookingService) GetPaymentAttemptByMerchantTradeNo(ctx context.Context, merchantTradeNo string) (*domain.PaymentAttempt, error) {
+func (s *PaymentService) GetPaymentAttemptByMerchantTradeNo(ctx context.Context, merchantTradeNo string) (*domain.PaymentAttempt, error) {
 	return s.PaymentAttemptRepo.FindByMerchantTradeNo(ctx, merchantTradeNo)
 }
 

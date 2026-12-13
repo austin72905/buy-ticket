@@ -4,10 +4,11 @@ go 1.25.4
 
 require (
 	github.com/austin72905/go-infra v0.1.1
+	github.com/avast/retry-go/v4 v4.7.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/redis/go-redis/v9 v9.17.2
-	github.com/sony/gobreaker/v2 v2.4.0
+	// github.com/sony/gobreaker/v2 v2.4.0
 	github.com/spf13/viper v1.21.0
 	github.com/swaggo/files v1.0.1
 	github.com/swaggo/gin-swagger v1.6.1

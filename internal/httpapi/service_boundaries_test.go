@@ -29,7 +29,7 @@ func TestStandaloneServicesExposeTheirOwnRoutes(t *testing.T) {
 			name:  "booking",
 			scope: httpapi.BookingSwagger,
 			register: func(router gin.IRouter) {
-				booking.Register(router, bookingconf.HTTP{}, nil, nil, nil)
+				booking.Register(router, bookingconf.HTTP{}, nil, nil, nil, nil)
 			},
 			protected:  "/me",
 			other:      "/admin/me",

@@ -12,15 +12,24 @@ import (
 
 type operations struct {
 	*bookingcore.BookingService
+	payments *bookingcore.PaymentService
 }
 
 // NewOperations 將共用售票交易服務提供給排程工作。
-func NewOperations(booking *bookingcore.BookingService) domain.Operations {
-	return operations{BookingService: booking}
+func NewOperations(booking *bookingcore.BookingService, payments *bookingcore.PaymentService) domain.Operations {
+	return operations{BookingService: booking, payments: payments}
 }
 
 func (o operations) PromoteReady(ctx context.Context, now time.Time) error {
 	return o.QueueStore.PromoteReady(ctx, now)
+}
+
+func (o operations) ReconcilePaymentAttempts(ctx context.Context, input bookingcore.ReconcilePaymentAttemptsInput) (int, error) {
+	return o.payments.ReconcilePaymentAttempts(ctx, input)
+}
+
+func (o operations) PublishOutboxEvents(ctx context.Context, input bookingcore.PublishOutboxEventsInput) (int, error) {
+	return o.payments.PublishOutboxEvents(ctx, input)
 }
 
 // Prepare 在排程啟動前推進活動狀態，並重建庫存。

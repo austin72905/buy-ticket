@@ -33,7 +33,7 @@ func TestReconcilePaymentAttemptsLimitsProviderConcurrency(t *testing.T) {
 		entered: make(chan struct{}, len(attempts)),
 		release: make(chan struct{}),
 	}
-	svc := &BookingService{
+	svc := &PaymentService{
 		PaymentAttemptRepo: repository.NewMemoryPaymentAttemptRepository(attempts),
 		MockPaymentClient:  client,
 	}

@@ -26,7 +26,7 @@ payment_attempt = PROCESSING / TIMEOUT
 order = PENDING_PAYMENT
 reservation = HOLDING
 */
-func (s *BookingService) ReconcilePaymentAttempts(ctx context.Context, input ReconcilePaymentAttemptsInput) (int, error) {
+func (s *PaymentService) ReconcilePaymentAttempts(ctx context.Context, input ReconcilePaymentAttemptsInput) (int, error) {
 	if s.PaymentAttemptRepo == nil {
 		return 0, ErrPaymentAttemptRepositoryNotConfigured
 	}
@@ -116,7 +116,7 @@ func (s *BookingService) ReconcilePaymentAttempts(ctx context.Context, input Rec
 	return reconciled, firstErr
 }
 
-func (s *BookingService) reconcilePaymentAttempt(ctx context.Context, attempt *domain.PaymentAttempt, now time.Time, retryAfter time.Duration) (bool, error) {
+func (s *PaymentService) reconcilePaymentAttempt(ctx context.Context, attempt *domain.PaymentAttempt, now time.Time, retryAfter time.Duration) (bool, error) {
 	queryClient, err := s.paymentQueryClientForAttempt(ctx, attempt)
 	if err != nil {
 		s.markPaymentAttemptReconcileFailure(ctx, attempt, err, now, retryAfter)
@@ -177,7 +177,7 @@ func (s *BookingService) reconcilePaymentAttempt(ctx context.Context, attempt *d
 	}
 }
 
-func (s *BookingService) paymentQueryClientForAttempt(ctx context.Context, attempt *domain.PaymentAttempt) (MockPaymentQueryClient, error) {
+func (s *PaymentService) paymentQueryClientForAttempt(ctx context.Context, attempt *domain.PaymentAttempt) (MockPaymentQueryClient, error) {
 	if s.MockPaymentRouter != nil {
 		_, queryClient, err := s.MockPaymentRouter.SelectQueryClient(ctx, attempt.Provider)
 		return queryClient, err
@@ -189,7 +189,7 @@ func (s *BookingService) paymentQueryClientForAttempt(ctx context.Context, attem
 	return queryClient, nil
 }
 
-func (s *BookingService) markPaymentAttemptReconcileFailure(ctx context.Context, attempt *domain.PaymentAttempt, err error, now time.Time, retryAfter time.Duration) {
+func (s *PaymentService) markPaymentAttemptReconcileFailure(ctx context.Context, attempt *domain.PaymentAttempt, err error, now time.Time, retryAfter time.Duration) {
 	next := now.Add(retryAfter)
 	attempt.MarkReconcileFailure(err.Error(), &next, now)
 	_ = s.PaymentAttemptRepo.Save(ctx, attempt)

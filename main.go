@@ -51,9 +51,10 @@ func configure(runtime *infraapp.Runtime, cfg conf.Config) error {
 
 	pool := bootstrap.Postgres(runtime, cfg.Postgres)
 	tickets := bootstrap.Booking(runtime, cfg.BookingConfig, pool)
+	payments := bootstrap.Payment(cfg.Payment, pool)
 	if cfg.App.Role == "all" || cfg.App.Role == "scheduler" {
 		jobConfig := scheduleconf.JobSettings(cfg.Order, cfg.Payment.Reconcile, cfg.Outbox.Publish)
-		if err := scheduler.Configure(runtime, jobConfig, jobs.NewOperations(tickets)); err != nil {
+		if err := scheduler.Configure(runtime, jobConfig, jobs.NewOperations(tickets, payments)); err != nil {
 			return err
 		}
 	}
@@ -67,7 +68,7 @@ func configure(runtime *infraapp.Runtime, cfg conf.Config) error {
 		return err
 	}
 	sessions := bootstrap.Sessions(runtime, cfg.Redis)
-	booking.Register(router, httpConfig, pool, tickets, sessions)
+	booking.Register(router, httpConfig, pool, tickets, payments, sessions)
 	admin.Register(router, adminconf.HTTPSettings(cfg.App, cfg.Session), pool, sessions, tickets.EventCache)
 	runtime.Web.Listen(httpConfig.Addr)
 	slog.Info("server configured", "addr", httpConfig.Addr)

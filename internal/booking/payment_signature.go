@@ -39,7 +39,7 @@ type VerifyMockPaymentCallbackInput struct {
 	ReturnStatus         string
 }
 
-func (s *BookingService) VerifyMockPaymentCallback(input VerifyMockPaymentCallbackInput) error {
+func (s *PaymentService) VerifyMockPaymentCallback(input VerifyMockPaymentCallbackInput) error {
 	if s.MockPaymentSignature.HashKey == "" || s.MockPaymentSignature.HashIV == "" {
 		return nil
 	}

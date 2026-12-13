@@ -38,11 +38,11 @@ payment:
     backup_base_url: ""
     callback_url: "http://localhost:8080/payments/provider/ecpay/callback"
     timeout_seconds: 3
-  breaker:
-    enabled: true
-    consecutive_failures: 5
-    open_timeout_seconds: 30
-    half_open_max_requests: 1
+  # breaker:
+  #   enabled: true
+  #   consecutive_failures: 5
+  #   open_timeout_seconds: 30
+  #   half_open_max_requests: 1
   reconcile:
     enabled: true
     batch_size: 100
