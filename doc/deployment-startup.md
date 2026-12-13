@@ -4,7 +4,7 @@
 
 ## 1. Runtime 架構
 
-應用使用同一個 binary 與 Docker image，透過 `APP_ROLE` 決定啟動內容。
+本機 Compose 分別建置 `api-booking`、`api-bgmanage`、`svc-bg-schedule` 三個獨立服務。根目錄的合併版執行檔與 Docker image 另外支援用 `APP_ROLE` 決定啟動內容。
 
 | `APP_ROLE` | 用途 | 行為 |
 | --- | --- | --- |
@@ -25,16 +25,21 @@ Scheduler 只有 process-local no-overlap guard，尚未使用 distributed lock 
 
 ```powershell
 cd D:\SourceCode\Go\buy-ticket
-make up
+make infra-up
 ```
 
-本 repository 的 `docker-compose.yml` 只啟動：
+`make infra-up` 先確認共用 Bridge 網路存在，再執行 `docker compose -f docker-compose.infra.yml up -d --wait`。如果不使用 Makefile，請在首次啟動前建立網路。
 
-- PostgreSQL：`localhost:5432`
-- Redis：`localhost:6379`
-- RabbitMQ：`localhost:5672`，管理介面為 `localhost:15672`
+```powershell
+docker network create --driver bridge --subnet 10.20.0.0/24 --ip-range 10.20.0.128/25 buy-ticket-lan
+```
 
-Docker Compose 不會啟動 Go API、scheduler、Vue frontend 或 mock payment service。RabbitMQ 目前也尚未接入應用流程；outbox publisher 現階段只寫入 log。
+動態位址池與基礎設施固定 IP 分開。主機管理工具與容器分別使用以下位址。
+
+- PostgreSQL 在主機使用 `127.0.0.1:5432`，在容器使用 `10.20.0.10:5432`。
+- Redis 在主機使用 `127.0.0.1:6379`，在容器使用 `10.20.0.11:6379`。
+
+若要使用其他 PostgreSQL 和 Redis，請先調整 `.env.local`，並確認容器可連線。
 
 ### 執行 migration
 
@@ -42,9 +47,27 @@ Docker Compose 不會啟動 Go API、scheduler、Vue frontend 或 mock payment s
 make migrate-up
 ```
 
-### 啟動 API 與 scheduler
+### 使用 Compose 啟動 API 與排程
+
+三個應用服務使用 `buy-ticket-lan` 的動態 IP。前台與後台分別映射 `8080:8080` 和 `8082:8082`，預設綁定主機所有介面。排程不發佈連接埠。
 
 ```powershell
+make up
+make ps
+```
+
+`make up` 執行 `docker compose up -d --build`，只啟動前台 API（8080）、後台 API（8082）與背景排程。Vue 前端和模擬金流需另外啟動。使用 `make down` 停止應用，使用 `make infra-down` 停止基礎設施，兩者都保留資料卷。
+
+應用容器依照 `.env.local` 的內網 IP 存取資料庫與 Redis，透過 `host.docker.internal:8081` 存取主機上的模擬金流。主機執行的 `make migrate-up` 使用 `POSTGRES_DSN`，預設連到主機的 5432 連接埠。
+
+### 直接在主機執行合併版
+
+採用這個方式時請先停止應用容器，避免 API 連接埠衝突或重複執行排程。在 Windows 主機執行時，請在同一個 PowerShell 工作階段覆蓋容器專用位址。
+
+```powershell
+$env:APP_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:5432/buy_ticket?sslmode=disable"
+$env:APP_REDIS_ADDR="127.0.0.1:6379"
+$env:APP_PAYMENT_MOCK_BASE_URL="http://localhost:8081"
 make run-dev
 ```
 

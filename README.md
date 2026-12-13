@@ -90,7 +90,7 @@ buy-ticket-scheduler  APP_ROLE=scheduler
 
 這樣 API replicas 擴充時，不會同時啟動多份 scheduler。
 
-Queue、stock 與 session 在 local、dev 與 prod 都使用 Redis。本機的 `.env.local` 提供 `APP_REDIS_ADDR=localhost:6379`。部署環境由程序環境變數提供 Redis 位址。Memory store 只供單元測試注入。
+Queue、stock 與 session 在 local、dev 與 prod 都使用 Redis。開發用的 `.env.local` 指向 Docker 內網的 `10.20.0.11:6379`。部署環境由程序環境變數提供 Redis 位址。Memory store 只供單元測試注入。
 
 ## Core Features
 
@@ -241,15 +241,15 @@ PAYMENT_SUCCEEDED
 
 ## Local Development
 
-### Infra
+### 本機基礎設施與應用服務
 
-啟動 PostgreSQL / Redis / RabbitMQ 等本機 infrastructure：
+兩份 Compose 共用外部 Bridge 網路 `buy-ticket-lan`。`make infra-up` 和 `make up` 都會在網路不存在時建立它。直接使用 Compose 時，先執行 `make lan`。
 
 ```powershell
-docker compose up -d
+make infra-up
 ```
 
-`docker compose up -d` 只會啟動 infrastructure，不會啟動 Go API、scheduler、Vue frontend 或 mock payment service。RabbitMQ 目前尚未接入應用流程；現行 outbox publisher 只寫入 log，RabbitMQ container 是為未來整合預留。
+這會啟動 PostgreSQL（`10.20.0.10:5432`）和 Redis（`10.20.0.11:6379`）並等待兩者就緒。
 
 執行 migration：
 
@@ -257,7 +257,17 @@ docker compose up -d
 make migrate-up
 ```
 
-啟動 Go API + scheduler：
+使用 Compose 建置並啟動前台 API（8080）、後台 API（8082）與背景排程。
+
+```powershell
+docker compose up -d --build
+```
+
+`docker compose down` 只停止應用服務。需要停止基礎設施時，另執行 `docker compose -f docker-compose.infra.yml down`。兩組服務各自管理，資料卷會保留。
+
+應用容器透過 `.env.local` 連線至內網的 PostgreSQL、Redis 和主機上的模擬金流。兩個 API 發佈至主機所有介面，請留意防火牆設定。資料庫和 Redis 的主機連接埠僅綁定 `127.0.0.1`。
+
+若在 Windows 主機直接執行 Go 服務，先[覆蓋容器專用位址](doc/deployment-startup.md)，並避免與 Compose 同時啟動相同的 API 或排程。
 
 ```powershell
 make run-dev
