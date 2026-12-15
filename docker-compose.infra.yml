@@ -1,0 +1,53 @@
+name: buy-ticket
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: buy-ticket-go-postgres
+    hostname: buy-ticket-go-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: buy_ticket
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d buy_ticket"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      but-ticket:
+        ipv4_address: 10.20.0.10
+
+  redis:
+    image: redis:7
+    container_name: buy-ticket-go-redis
+    hostname: buy-ticket-go-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      but-ticket:
+        ipv4_address: 10.20.0.11
+
+volumes:
+  postgres_data:
+    name: buy-ticket-go-postgres-data
+  redis_data:
+    name: buy-ticket-go-redis-data
+
+networks:
+  but-ticket:
+    external: true
+    name: buy-ticket-lan

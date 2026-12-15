@@ -2,7 +2,35 @@
 
 高併發搶票系統範例。核心重點是排隊閘門、Redis 庫存、PostgreSQL 交易一致性、付款 callback、idempotency、scheduler 補償與後台管理。
 
-目前採用 **layered monolith**（分層式單體），不是強行拆微服務。API 與 scheduler 使用同一個 binary / image，透過 `APP_ROLE` 分成不同 runtime role，方便本機開發與 K3s 部署。系統以 transactional outbox、scheduler compensation，以及 Redis 與 PostgreSQL 的一致性邊界處理高併發流程。目前的 package 主要依 controller、service、repository 與 domain 等技術分層組織，未來可再依 booking、payment、admin 等業務邊界漸進演進為 modular monolith。
+售票 API、後台 API 和背景排程可以各自建置與部署，三者共用同一個 Go module、資料庫 schema 和售票交易邏輯。根目錄也提供可透過 `APP_ROLE` 選擇啟動模式的整合入口。
+
+服務專屬的業務模型放在各自的 `domain/`。活動、庫存、訂單、付款和 outbox 等跨服務共用模型放在 `internal/domain/`。
+前台會員與後台管理的 service 實作放在各自的 `service/`。售票交易與排程操作共用 `internal/booking/`，前後台共用的登入 session 放在 `internal/session/`。
+會員與 API 冪等鍵的資料存取在售票服務的 `repository/`，管理員、主辦方與稽核紀錄的資料存取在後台服務的 `repository/`。活動、訂單、付款等跨服務的資料存取共用 `internal/repository/`。
+
+## 獨立服務
+
+從 repo 根目錄執行下列指令。可以在不同終端機各啟動一個服務。
+
+| 服務 | 指令 | 服務範圍 |
+| --- | --- | --- |
+| `api-booking` | `go run ./api-booking` | 前台會員、活動、排隊、保留、訂單和付款，預設 `:8080` |
+| `api-bgmanage` | `go run ./api-bgmanage` | `/admin/*`，預設 `:8082` |
+| `svc-bg-schedule` | `go run ./svc-bg-schedule` | 放行、逾期清理、庫存與付款對帳、outbox 發送 |
+
+每個服務用自己的 `Dockerfile`。從根目錄執行以下指令，讓 Docker 可以讀到共用程式碼。
+
+```powershell
+docker build -f api-booking/Dockerfile -t api-booking:local .
+docker build -f api-bgmanage/Dockerfile -t api-bgmanage:local .
+docker build -f svc-bg-schedule/Dockerfile -t svc-bg-schedule:local .
+```
+
+容器請注入 `APP_POSTGRES_DSN` 和 `APP_REDIS_ADDR`，讓三個服務連到同一套 PostgreSQL 與 Redis。部署前執行一次共用的 migration。獨立後台 API 可用 `APP_ADMIN_SERVER_ADDR` 覆蓋監聽位址。
+
+分開執行 API 時，部署入口可把 `/api/admin/*` 轉給 `api-bgmanage`，其他 `/api/*` 轉給 `api-booking`，並移除 `/api` 前綴。Vite 本機開發可在執行 `npm run dev` 的 PowerShell 設定 `$env:VITE_ADMIN_API_PROXY_TARGET = "http://localhost:8082"`。金流 callback 仍由 `api-booking` 接收。
+
+獨立排程服務部署一個副本。使用它時，整合入口請以 `APP_ROLE=api` 執行，或直接啟動兩個獨立 API，避免重複啟動排程。
 
 ## Architecture
 
@@ -53,7 +81,7 @@ flowchart LR
 | `APP_ROLE=api` | 只啟動 HTTP API，不跑 background jobs |
 | `APP_ROLE=scheduler` | 只跑 background jobs，不啟動 HTTP server |
 
-Kubernetes 建議使用同一個 image、兩個 Deployment：
+使用整合 image 的 Kubernetes 部署可透過兩個 Deployment 分工：
 
 ```text
 buy-ticket-api        APP_ROLE=api
@@ -62,7 +90,7 @@ buy-ticket-scheduler  APP_ROLE=scheduler
 
 這樣 API replicas 擴充時，不會同時啟動多份 scheduler。
 
-Queue、stock 與 session 在 local、dev 與 prod 都固定使用 Redis。Local / dev 的 `REDIS_ADDR` 預設為 `localhost:6379`；prod 必須明確提供 `REDIS_ADDR`，否則應用會在啟動驗證時失敗。Memory store 只保留為單元測試替身，不用於應用 runtime。
+Queue、stock 與 session 在 local、dev 與 prod 都使用 Redis。開發用的 `.env.local` 指向 Docker 內網的 `10.20.0.11:6379`。部署環境由程序環境變數提供 Redis 位址。Memory store 只供單元測試注入。
 
 ## Core Features
 
@@ -129,7 +157,7 @@ POST /payments/start
 - Payment attempt log。
 - Payment-only idempotency。
 - Provider callback idempotency。
-- Circuit breaker。
+- 金流請求使用 HTTP 逾時控制，連續失敗時不自動切換供應商。
 - 多 provider router，但不自動重送同一筆 attempt 到另一家。
 - Payment reconciliation：callback 遺失時，scheduler 主動查 provider payment status。
 
@@ -213,15 +241,15 @@ PAYMENT_SUCCEEDED
 
 ## Local Development
 
-### Infra
+### 本機基礎設施與應用服務
 
-啟動 PostgreSQL / Redis / RabbitMQ 等本機 infrastructure：
+兩份 Compose 共用外部 Bridge 網路 `buy-ticket-lan`。`make infra-up` 和 `make up` 都會在網路不存在時建立它。直接使用 Compose 時，先執行 `make lan`。
 
 ```powershell
-docker compose up -d
+make infra-up
 ```
 
-`docker compose up -d` 只會啟動 infrastructure，不會啟動 Go API、scheduler、Vue frontend 或 mock payment service。RabbitMQ 目前尚未接入應用流程；現行 outbox publisher 只寫入 log，RabbitMQ container 是為未來整合預留。
+這會啟動 PostgreSQL（`10.20.0.10:5432`）和 Redis（`10.20.0.11:6379`）並等待兩者就緒。
 
 執行 migration：
 
@@ -229,7 +257,17 @@ docker compose up -d
 make migrate-up
 ```
 
-啟動 Go API + scheduler：
+使用 Compose 建置並啟動前台 API（8080）、後台 API（8082）與背景排程。
+
+```powershell
+docker compose up -d --build
+```
+
+`docker compose down` 只停止應用服務。需要停止基礎設施時，另執行 `docker compose -f docker-compose.infra.yml down`。兩組服務各自管理，資料卷會保留。
+
+應用容器透過 `.env.local` 連線至內網的 PostgreSQL、Redis 和主機上的模擬金流。兩個 API 發佈至主機所有介面，請留意防火牆設定。資料庫和 Redis 的主機連接埠僅綁定 `127.0.0.1`。
+
+若在 Windows 主機直接執行 Go 服務，先[覆蓋容器專用位址](doc/deployment-startup.md)，並避免與 Compose 同時啟動相同的 API 或排程。
 
 ```powershell
 make run-dev

@@ -1,0 +1,49 @@
+app:
+  env: local
+
+queue:
+  release_limit: 50
+
+order:
+  expire_batch_size: 100
+  payment_ttl_minutes: 10
+
+postgres:
+  dsn: "postgres://postgres:postgres@localhost:5432/buy_ticket?sslmode=disable"
+  pool_max_idle_conns: 5
+  pool_max_open_conns: 20
+  conn_max_idle_time: 30m
+  conn_max_lifetime: 2h
+
+redis:
+  addr: ""
+  db: 0
+  password: ""
+
+payment:
+  mock:
+    merchant_id: ""
+    hash_key: ""
+    hash_iv: ""
+    base_url: "http://localhost:8081"
+    backup_base_url: ""
+    callback_url: "http://localhost:8080/payments/provider/ecpay/callback"
+    timeout_seconds: 3
+  # breaker:
+  #   enabled: true
+  #   consecutive_failures: 5
+  #   open_timeout_seconds: 30
+  #   half_open_max_requests: 1
+  reconcile:
+    enabled: true
+    batch_size: 100
+    workers: 5
+    delay_seconds: 120
+    retry_after_seconds: 30
+    max_attempts: 5
+
+outbox:
+  publish:
+    enabled: true
+    batch_size: 100
+    retry_after_seconds: 30

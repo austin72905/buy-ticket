@@ -25,7 +25,7 @@
 8. 使用 `POST /orders` 建立訂單。
 9. 使用 `POST /payments/start` 啟動支付供應商付款流程；前端應傳送 `Idempotency-Key`。
    - 新的 payment attempt 會透過 provider router 選擇支付供應商。
-   - 主要支付供應商的 circuit breaker 開啟時，新 attempt 可改用備援供應商。
+   - 未指定供應商時使用第一個已設定的供應商，連續失敗時也不自動切換。
    - 既有的 timeout attempt 不會跨供應商重新送出。
 10. 背景任務會清理過期隊列、purchase token、未付款訂單，並修復 Redis 庫存差異。
 
@@ -55,10 +55,7 @@ flowchart TD
     M --> N["建立 pending_payment 訂單"]
     N --> O["POST /payments/start"]
     O --> P["建立 payment_attempt"]
-    P --> V{"主要供應商 breaker 已開啟？"}
-    V -- "否" --> Q["呼叫主要 mock payment service"]
-    V -- "是" --> Z["若有設定則呼叫備援 mock payment service"]
-    Z --> T
+    P --> Q["呼叫選定的模擬金流服務"]
     Q --> T{"支付供應商 callback 成功？"}
     T -- "否" --> U["等待重試或過期任務"]
     T -- "是" --> R["order = paid"]
@@ -112,7 +109,7 @@ sequenceDiagram
 
     Client->>API: POST /payments/start + Idempotency-Key
     API->>Booking: 啟動支付供應商付款流程
-    Booking->>Booking: 透過 router / circuit breaker 選擇供應商
+    Booking->>Booking: 選擇已設定的支付供應商
     Booking->>Booking: 建立 payment_attempt
     Booking->>Booking: amount = order.total_amount
     Booking->>Booking: 產生 merchant_trade_no
@@ -150,7 +147,7 @@ sequenceDiagram
 
 - 任務名稱：`queue-promote-ready`
 - Cron：`*/1 * * * * *`
-- `QUEUE_RELEASE_LIMIT`：透過環境變數或本機 `.env` 載入 typed config
+- `QUEUE_RELEASE_LIMIT`：透過環境變數或本機 `.env.local` 載入 typed config
 
 ---
 
@@ -288,12 +285,5 @@ Provider router 行為：
 
 - `mock_ecpay_primary` 使用 `PAYMENT_MOCK_BASE_URL`。
 - `mock_ecpay_backup` 使用 `PAYMENT_MOCK_BACKUP_BASE_URL`。
-- 主要供應商的 circuit breaker 開啟時，只有新的 `payment_attempt` 可以改用備援供應商。
+- 主要供應商連續失敗時不自動切換至備援供應商。
 - 既有 timeout attempt 會保留為歷史紀錄，不會自動重新送出。
-
-Circuit breaker 預設設定：
-
-- `PAYMENT_BREAKER_ENABLED=true`
-- `PAYMENT_BREAKER_CONSECUTIVE_FAILURES=5`
-- `PAYMENT_BREAKER_OPEN_TIMEOUT_SECONDS=30`
-- `PAYMENT_BREAKER_HALF_OPEN_MAX_REQUESTS=1`

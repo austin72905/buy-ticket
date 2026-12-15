@@ -1,71 +1,38 @@
+name: buy-ticket-app
+
+x-app: &app
+  restart: unless-stopped
+  env_file:
+    - .env.local
+  networks:
+    - but-ticket
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
 services:
-  postgres:
-    image: postgres:16
-    container_name: buy-ticket-go-postgres
-    hostname: buy-ticket-go-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: buy_ticket
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+  api-booking:
+    <<: *app
+    build:
+      context: .
+      dockerfile: api-booking/Dockerfile
     ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d buy_ticket"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - buy-ticket-go-network
+      - "8080:8080"
 
-  redis:
-    image: redis:7
-    container_name: buy-ticket-go-redis
-    hostname: buy-ticket-go-redis
-    restart: unless-stopped
+  api-bgmanage:
+    <<: *app
+    build:
+      context: .
+      dockerfile: api-bgmanage/Dockerfile
     ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - buy-ticket-go-network
+      - "8082:8082"
 
-  rabbitmq:
-    image: rabbitmq:3-management
-    container_name: buy-ticket-go-rabbitmq
-    hostname: buy-ticket-go-rabbitmq
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - buy-ticket-go-network
-
-volumes:
-  postgres_data:
-    name: buy-ticket-go-postgres-data
-  redis_data:
-    name: buy-ticket-go-redis-data
-  rabbitmq_data:
-    name: buy-ticket-go-rabbitmq-data
+  svc-bg-schedule:
+    <<: *app
+    build:
+      context: .
+      dockerfile: svc-bg-schedule/Dockerfile
 
 networks:
-  buy-ticket-go-network:
-    name: buy-ticket-go-network
+  but-ticket:
+    external: true
+    name: buy-ticket-lan

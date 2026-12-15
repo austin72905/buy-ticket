@@ -42,11 +42,11 @@ payment:
     baseURL: "http://host.k3d.internal:8081"
     backupBaseURL: ""
     callbackURL: "http://host.k3d.internal:8080/payments/provider/ecpay/callback"
-  breaker:
-    enabled: true
-    consecutiveFailures: 5
-    openTimeoutSeconds: 30
-    halfOpenMaxRequests: 1
+  # breaker:
+  #   enabled: true
+  #   consecutiveFailures: 5
+  #   openTimeoutSeconds: 30
+  #   halfOpenMaxRequests: 1
   reconcile:
     enabled: true
     batchSize: 100

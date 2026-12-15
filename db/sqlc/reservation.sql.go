@@ -311,9 +311,10 @@ SELECT
     created_at,
     updated_at
 FROM reservations
-WHERE status = 1
-  AND expires_at <= $1
-ORDER BY expires_at
+WHERE reservations.status = 1
+  AND reservations.expires_at <= $1
+  AND NOT EXISTS (SELECT 1 FROM orders WHERE orders.reservation_id = reservations.id)
+ORDER BY reservations.expires_at, reservations.id
 LIMIT $2
 `
 

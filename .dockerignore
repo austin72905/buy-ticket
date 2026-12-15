@@ -1,6 +1,9 @@
 .git
 .idea
 .vscode
+.env
+.env.*
+.gocache
 
 web/node_modules
 web/dist

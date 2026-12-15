@@ -2,11 +2,12 @@ APP_ENV ?= local
 GO ?= go
 MAIN ?= .
 COMPOSE ?= docker compose
+INFRA_COMPOSE = $(COMPOSE) -f docker-compose.infra.yml
 MIGRATE ?= migrate
 MIGRATIONS_DIR ?= ./migrations
 POSTGRES_DSN ?= postgres://postgres:postgres@localhost:5432/buy_ticket?sslmode=disable
 
-.PHONY: help run run-local run-dev run-prod test up down restart ps logs migrate-up migrate-down migrate-drop migrate-force
+.PHONY: help run run-local run-dev run-prod test lan up down restart ps logs infra-up infra-down infra-ps migrate-up migrate-down migrate-drop migrate-force
 
 help:
 	@echo "Targets:"
@@ -15,8 +16,11 @@ help:
 	@echo "  make run-dev             # run app with APP_ENV=dev"
 	@echo "  make run-prod            # run app with APP_ENV=prod"
 	@echo "  make test                # run go test ./..."
-	@echo "  make up                  # start docker compose services"
-	@echo "  make down                # stop docker compose services"
+	@echo "  make infra-up            # 啟動 PostgreSQL、Redis 並等待就緒"
+	@echo "  make infra-down          # 停止基礎設施並保留資料卷"
+	@echo "  make infra-ps            # 查看基礎設施狀態"
+	@echo "  make up                  # 建置並啟動兩個 API 與背景排程"
+	@echo "  make down                # 停止兩個 API 與背景排程"
 	@echo "  make restart             # restart docker compose services"
 	@echo "  make ps                  # show docker compose services"
 	@echo "  make logs                # tail docker compose logs"
@@ -40,15 +44,27 @@ run-prod:
 test:
 	$(GO) test ./...
 
-up:
-	$(COMPOSE) up -d
+lan:
+	@docker network inspect buy-ticket-lan --format "{{.Name}}" || docker network create --driver bridge --subnet 10.20.0.0/24 --ip-range 10.20.0.128/25 buy-ticket-lan
+
+infra-up: lan
+	$(INFRA_COMPOSE) up -d --wait
+
+infra-down:
+	$(INFRA_COMPOSE) down
+
+infra-ps:
+	$(INFRA_COMPOSE) ps
+
+up: lan
+	$(COMPOSE) up -d --build
 
 down:
 	$(COMPOSE) down
 
-restart:
+restart: lan
 	$(COMPOSE) down
-	$(COMPOSE) up -d
+	$(COMPOSE) up -d --build
 
 ps:
 	$(COMPOSE) ps

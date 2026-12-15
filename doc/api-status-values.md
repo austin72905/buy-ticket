@@ -107,7 +107,7 @@
 | `PROCESSING` | 已建立付款嘗試，等待 provider callback |
 | `SUCCEEDED` | provider callback 成功 |
 | `FAILED` | provider 回覆付款失敗 |
-| `TIMEOUT` | provider timeout 或 circuit breaker open |
+| `TIMEOUT` | 金流呼叫逾時或失敗，付款結果仍待確認 |
 | `CANCELLED` | 付款嘗試已取消 |
 
 使用位置：

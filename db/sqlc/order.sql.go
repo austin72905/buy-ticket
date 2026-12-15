@@ -347,6 +347,17 @@ func (q *Queries) GetOrderByOrderNo(ctx context.Context, orderNo string) (Order,
 	return i, err
 }
 
+const hasOrderForReservation = `-- name: HasOrderForReservation :one
+SELECT EXISTS (SELECT 1 FROM orders WHERE reservation_id = $1)
+`
+
+func (q *Queries) HasOrderForReservation(ctx context.Context, reservationID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOrderForReservation, reservationID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAdminOrders = `-- name: ListAdminOrders :many
 SELECT
     o.id,
